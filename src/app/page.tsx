@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ExternalLink, Grid3x3 } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 
@@ -6,6 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PRESETS } from "@/lib/screener/presets";
 import { presetHref } from "@/lib/screener/search-params";
+
+/** 首頁底部「其他作品」：連到站外的介紹頁（另開新視窗）。 */
+const OTHER_WORKS = [
+  {
+    name: "棋類對弈",
+    description:
+      "中國象棋、暗棋、圍棋、五子棋、西洋棋、將棋、黑白棋與跳棋共 8 種棋類，五段 AI 難度與殘局闖關（Android App）。",
+    url: "https://sites.google.com/view/hsugame/%E9%A6%96%E9%A0%81",
+    icon: Grid3x3,
+  },
+] as const;
 
 export default function HomePage() {
   return (
@@ -47,6 +58,30 @@ export default function HomePage() {
                 </CardHeader>
               </Card>
             </Link>
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="works-heading" className="mt-16">
+        <h2 id="works-heading" className="text-xl font-semibold">
+          其他作品
+        </h2>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {OTHER_WORKS.map((w) => (
+            <a key={w.url} href={w.url} target="_blank" rel="noopener noreferrer" className="group">
+              <Card className="h-full transition-colors group-hover:border-foreground/30">
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <w.icon className="size-5 text-muted-foreground" aria-hidden />
+                      {w.name}
+                    </span>
+                    <ExternalLink className="size-4 text-muted-foreground" aria-label="另開新視窗" />
+                  </CardTitle>
+                  <CardDescription>{w.description}</CardDescription>
+                </CardHeader>
+              </Card>
+            </a>
           ))}
         </div>
       </section>
