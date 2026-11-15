@@ -1,22 +1,37 @@
-import { ArrowRight, ExternalLink, Grid3x3 } from "lucide-react";
+import { ArrowRight, ExternalLink, Grid3x3, type LucideIcon } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 
+import { BetaDialog, type BetaLinks } from "@/components/home/beta-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { PRESETS } from "@/lib/screener/presets";
 import { presetHref } from "@/lib/screener/search-params";
 
-/** 首頁底部「其他作品」：連到站外的介紹頁（另開新視窗）。 */
-const OTHER_WORKS = [
+interface Work {
+  name: string;
+  description: string;
+  /** 站外介紹頁（另開新視窗） */
+  url: string;
+  icon: LucideIcon;
+  /** Google Play 封閉測試中的 App：顯示「加入封測」 */
+  beta?: BetaLinks;
+}
+
+/** 首頁底部「其他作品」。 */
+const OTHER_WORKS: Work[] = [
   {
     name: "棋類對弈",
     description:
-      "中國象棋、暗棋、圍棋、五子棋、西洋棋、將棋、黑白棋與跳棋共 8 種棋類，五段 AI 難度與殘局闖關（Android App）。",
+      "中國象棋、暗棋、圍棋、五子棋、西洋棋、將棋、黑白棋與跳棋共 8 種棋類，五段 AI 難度與殘局闖關（Android App，封閉測試中）。",
     url: "https://sites.google.com/view/hsugame/%E9%A6%96%E9%A0%81",
     icon: Grid3x3,
+    beta: {
+      groupUrl: "https://groups.google.com/g/appstest2026",
+      testingUrl: "https://play.google.com/apps/testing/com.hsupierre.xiangqi",
+    },
   },
-] as const;
+];
 
 export default function HomePage() {
   return (
@@ -68,20 +83,25 @@ export default function HomePage() {
         </h2>
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {OTHER_WORKS.map((w) => (
-            <a key={w.url} href={w.url} target="_blank" rel="noopener noreferrer" className="group">
-              <Card className="h-full transition-colors group-hover:border-foreground/30">
-                <CardHeader>
-                  <CardTitle className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                      <w.icon className="size-5 text-muted-foreground" aria-hidden />
-                      {w.name}
-                    </span>
-                    <ExternalLink className="size-4 text-muted-foreground" aria-label="另開新視窗" />
-                  </CardTitle>
-                  <CardDescription>{w.description}</CardDescription>
-                </CardHeader>
-              </Card>
-            </a>
+            <Card key={w.url} className="h-full">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <w.icon className="size-5 text-muted-foreground" aria-hidden />
+                  {w.name}
+                </CardTitle>
+                <CardDescription>{w.description}</CardDescription>
+              </CardHeader>
+              <CardFooter className="mt-auto flex-wrap gap-2">
+                <Button asChild variant="outline" size="sm">
+                  <a href={w.url} target="_blank" rel="noopener noreferrer">
+                    遊戲介紹
+                    <ExternalLink aria-hidden />
+                    <span className="sr-only">（另開新視窗）</span>
+                  </a>
+                </Button>
+                {w.beta && <BetaDialog app={w.name} links={w.beta} />}
+              </CardFooter>
+            </Card>
           ))}
         </div>
       </section>
