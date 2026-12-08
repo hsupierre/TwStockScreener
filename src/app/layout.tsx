@@ -26,6 +26,8 @@ export const metadata: Metadata = {
     description: siteConfig.description,
   },
   formatDetection: { telephone: false },
+  // Google Search Console 擁有權驗證（網址前置字元資源；這個值本來就公開在網頁上）
+  verification: { google: "F9gzYejKYd0Q_JLNz7G2HJIRzrYWeXWoIYuHjW2HXGY" },
 };
 
 export const viewport: Viewport = {
