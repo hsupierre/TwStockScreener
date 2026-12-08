@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BetaDialog, type BetaLinks } from "@/components/home/beta-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { RANKINGS } from "@/lib/rankings";
 import { PRESETS } from "@/lib/screener/presets";
 import { presetHref } from "@/lib/screener/search-params";
 
@@ -75,6 +76,26 @@ export default function HomePage() {
             </Link>
           ))}
         </div>
+      </section>
+
+      <section aria-labelledby="rankings-heading" className="mt-16">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="rankings-heading" className="text-xl font-semibold">
+            熱門排行
+          </h2>
+          <Link href="/rankings" className="text-sm text-muted-foreground hover:text-foreground">
+            全部排行榜
+          </Link>
+        </div>
+        <ul className="mt-4 flex flex-wrap gap-2">
+          {RANKINGS.map((r) => (
+            <li key={r.slug}>
+              <Button asChild variant="secondary" size="sm">
+                <Link href={`/rankings/${r.slug}` as Route}>{r.name}</Link>
+              </Button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section aria-labelledby="works-heading" className="mt-16">

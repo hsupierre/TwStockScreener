@@ -6,7 +6,10 @@ import { siteConfig } from "@/lib/site";
 
 import { ThemeMenu } from "./theme-menu";
 
-const NAV = [{ href: "/screener", label: "選股" }] as const;
+const NAV = [
+  { href: "/screener", label: "選股" },
+  { href: "/rankings", label: "排行榜" },
+] as const;
 
 export function SiteHeader() {
   return (

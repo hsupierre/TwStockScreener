@@ -2,8 +2,9 @@ import type { MetadataRoute } from "next";
 
 import { getSnapshot } from "@/lib/data/snapshot";
 import { getSiteUrl } from "@/lib/env";
+import { RANKINGS } from "@/lib/rankings";
 
-/** 首頁、選股器與所有上市櫃個股頁（約 2,000 個網址，遠低於單一 sitemap 5 萬筆的上限）。 */
+/** 首頁、選股器、排行榜與所有上市櫃個股頁（約 2,000 個網址，遠低於單一 sitemap 5 萬筆的上限）。 */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const site = getSiteUrl();
   const { rows, freshness } = await getSnapshot();
@@ -13,6 +14,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: url("/"), changeFrequency: "weekly", priority: 1 },
     { url: url("/screener"), lastModified, changeFrequency: "daily", priority: 0.9 },
+    { url: url("/rankings"), lastModified, changeFrequency: "daily", priority: 0.8 },
+    ...RANKINGS.map((r) => ({
+      url: url(`/rankings/${r.slug}`),
+      lastModified,
+      changeFrequency: "daily" as const,
+      priority: 0.8,
+    })),
     ...rows.map((r) => ({
       url: url(`/stocks/${r.code}`),
       lastModified,
