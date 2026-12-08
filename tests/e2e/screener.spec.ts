@@ -61,7 +61,8 @@ test.describe("選股器", () => {
     await page.goto("about:blank");
     await page.goto(shared);
     await expect(page.getByRole("table")).toBeVisible();
-    expect(await resultCount(page)).toEqual(afterPreset);
+    // 靜態外殼先顯示全部股票的預覽（aria-busy），載入完成後才套用網址條件，所以要等到數字一致
+    await expect.poll(() => resultCount(page)).toEqual(afterPreset);
     await expect(page.getByRole("columnheader", { name: /^ROE/ })).toHaveAttribute("aria-sort", "descending");
   });
 
