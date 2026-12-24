@@ -1,10 +1,12 @@
 import { ArrowRight, ExternalLink, Grid3x3, type LucideIcon } from "lucide-react";
-import type { Route } from "next";
+import type { Metadata, Route } from "next";
 import Link from "next/link";
 
 import { BetaDialog, type BetaLinks } from "@/components/home/beta-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { getSnapshot } from "@/lib/data/snapshot";
+import { industryHref } from "@/lib/industries";
 import { RANKINGS } from "@/lib/rankings";
 import { PRESETS } from "@/lib/screener/presets";
 import { presetHref } from "@/lib/screener/search-params";
@@ -34,7 +36,10 @@ const OTHER_WORKS: Work[] = [
   },
 ];
 
-export default function HomePage() {
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+export default async function HomePage() {
+  const { industries } = await getSnapshot();
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:py-20">
       <section className="max-w-2xl">
@@ -95,6 +100,29 @@ export default function HomePage() {
               </Button>
             </li>
           ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="industries-heading" className="mt-16">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="industries-heading" className="text-xl font-semibold">
+            依產業瀏覽
+          </h2>
+          <Link href="/industries" className="text-sm text-muted-foreground hover:text-foreground">
+            產業總覽
+          </Link>
+        </div>
+        <ul className="mt-4 flex flex-wrap gap-2">
+          {industries.map((name) => {
+            const href = industryHref(name);
+            return href ? (
+              <li key={name}>
+                <Button asChild variant="secondary" size="sm">
+                  <Link href={href}>{name}</Link>
+                </Button>
+              </li>
+            ) : null;
+          })}
         </ul>
       </section>
 

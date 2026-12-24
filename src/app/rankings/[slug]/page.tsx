@@ -3,8 +3,8 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { RankingTable } from "@/components/rankings/ranking-table";
 import { DataFreshness } from "@/components/screener/data-freshness";
+import { StockTable } from "@/components/stock-table";
 import { Button } from "@/components/ui/button";
 import { getSnapshot } from "@/lib/data/snapshot";
 import { getSiteUrl } from "@/lib/env";
@@ -120,7 +120,12 @@ export default async function RankingPage({ params }: PageProps<"/rankings/[slug
       </header>
 
       {rows.length > 0 ? (
-        <RankingTable def={def} rows={rows} />
+        <StockTable
+          caption={`${def.title}，前 ${rows.length} 名`}
+          columns={[def.metric, ...def.columns]}
+          rows={rows}
+          showIndustry
+        />
       ) : (
         <p className="rounded-md border px-4 py-12 text-center text-muted-foreground">
           目前沒有符合條件的股票。

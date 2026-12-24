@@ -1,20 +1,22 @@
-import { ChevronRight } from "lucide-react";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { Breadcrumbs } from "@/components/layout/breadcrumbs";
 import { DailyChart } from "@/components/stock/daily-chart";
 import { EpsChart, RevenueChart } from "@/components/stock/lazy-charts";
 import { DividendTable, QuarterlyTable } from "@/components/stock/financial-tables";
 import { WatchButton } from "@/components/member/watch-button";
 import { KeyMetrics } from "@/components/stock/key-metrics";
+import { PeerComparison } from "@/components/stock/peer-comparison";
 import { PriceSummary } from "@/components/stock/price-summary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getSiteUrl } from "@/lib/env";
 import { EMPTY, formatNumber, formatPercent, formatTwd } from "@/lib/format";
+import { getIndustryStocks } from "@/lib/data/industry";
 import { getSnapshot } from "@/lib/data/snapshot";
 import { getStockDetail, type StockDetail } from "@/lib/data/stock";
+import { comparePeers, industryHref } from "@/lib/industries";
 import { screenerHref } from "@/lib/screener/search-params";
 import { MARKET_LABELS, type Market } from "@/lib/screener/types";
 import { siteConfig } from "@/lib/site";
@@ -107,37 +109,20 @@ export default async function StockPage({ params }: PageProps<"/stocks/[code]">)
   const revenues = revenueSeries(detail.revenues);
   const dividends = dividendYears(detail.dividends).slice(0, 10);
   const market = MARKET_LABELS[company.market as Market] ?? company.market;
-  const site = getSiteUrl();
-
-  const breadcrumb = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: siteConfig.name, item: new URL("/", site).toString() },
-      { "@type": "ListItem", position: 2, name: "選股", item: new URL("/screener", site).toString() },
-      { "@type": "ListItem", position: 3, name: `${company.name}（${code}）` },
-    ],
-  };
+  // 只查同產業、只取需要的欄位，不讀整份快照（見 getIndustryStocks）
+  const industry = company.industry;
+  const comparison = industry ? comparePeers(await getIndustryStocks(industry), code) : null;
+  const industryLink = industryHref(industry);
 
   return (
     <article className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-6">
-      <script
-        type="application/ld+json"
-        // 內容皆為伺服器端產生的固定結構，跳脫 < 避免結束 script 標籤
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb).replace(/</g, "\\u003c") }}
+      <Breadcrumbs
+        parents={[
+          { name: "產業", href: "/industries" },
+          ...(industry && industryLink ? [{ name: industry, href: industryLink }] : []),
+        ]}
+        current={company.name}
       />
-
-      <nav aria-label="麵包屑" className="flex items-center gap-1 text-sm text-muted-foreground">
-        <Link href="/" className="hover:text-foreground">
-          首頁
-        </Link>
-        <ChevronRight className="size-3.5" aria-hidden />
-        <Link href="/screener" className="hover:text-foreground">
-          選股
-        </Link>
-        <ChevronRight className="size-3.5" aria-hidden />
-        <span className="text-foreground">{company.name}</span>
-      </nav>
 
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-2">
@@ -147,7 +132,14 @@ export default async function StockPage({ params }: PageProps<"/stocks/[code]">)
           </h1>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{market}</Badge>
-            {company.industry && <Badge variant="outline">{company.industry}</Badge>}
+            {industry &&
+              (industryLink ? (
+                <Badge asChild variant="outline">
+                  <Link href={industryLink}>{industry}</Link>
+                </Badge>
+              ) : (
+                <Badge variant="outline">{industry}</Badge>
+              ))}
             {snapshot?.financial_period && (
               <span className="text-xs text-muted-foreground">
                 季報 {snapshot.financial_period}・月營收 {snapshot.revenue_period ?? EMPTY}
@@ -178,6 +170,12 @@ export default async function StockPage({ params }: PageProps<"/stocks/[code]">)
         </Section>
       ) : (
         <p className="text-sm text-muted-foreground">這檔股票目前沒有選股快照資料。</p>
+      )}
+
+      {industry && comparison && (
+        <Section id="peers" title="同業比較" note={`${industry}，表格列出市值相近的同業`}>
+          <PeerComparison code={code} industry={industry} comparison={comparison} />
+        </Section>
       )}
 
       <Section id="revenue" title="月營收" note="近 24 個月，單位：億元">

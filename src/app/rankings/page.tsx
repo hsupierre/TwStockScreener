@@ -12,7 +12,7 @@ import { METRIC_BY_KEY } from "@/lib/screener/metrics";
 export const metadata: Metadata = {
   title: "台股排行榜：高殖利率、低本益比、營收成長、ROE、漲跌幅",
   description:
-    "台股上市櫃股票排行：高殖利率、連續配息、低本益比、低股價淨值比、月營收年增、EPS 成長、ROE、市值、今日漲跌幅與成交量，每個交易日自動更新。",
+    "台股上市櫃股票排行：高殖利率、低本益比、低股價淨值比、月營收年增、EPS 成長、ROE、市值、今日漲跌幅與成交量，每個交易日自動更新。",
   alternates: { canonical: "/rankings" },
 };
 

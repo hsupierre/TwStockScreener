@@ -9,6 +9,8 @@ import { packRows } from "@/lib/screener/codec";
 export const metadata: Metadata = {
   title: "選股",
   description: "用本益比、殖利率、ROE、毛利率、營收成長、負債比等條件篩選上市櫃股票，條件可存成網址分享。",
+  // 篩選條件都在查詢字串裡，統一指向不帶條件的網址，避免各種條件組合被當成重複頁面
+  alternates: { canonical: "/screener" },
 };
 
 export default async function ScreenerPage() {
