@@ -27,7 +27,7 @@ const OTHER_WORKS: Work[] = [
     name: "棋類對弈",
     description:
       "中國象棋、暗棋、圍棋、五子棋、西洋棋、將棋、黑白棋與跳棋共 8 種棋類，五段 AI 難度與殘局闖關（Android App，封閉測試中）。",
-    url: "https://sites.google.com/view/hsugame/%E9%A6%96%E9%A0%81",
+    url: "https://sites.google.com/view/hsugame/xiangqi",
     icon: Grid3x3,
     beta: {
       groupUrl: "https://groups.google.com/g/appstest2026",
