@@ -34,16 +34,18 @@ vi.mock("next/navigation", async () => {
 });
 
 beforeEach(async () => {
-  const [{ fake }, { resetNavigation }, auth, watchlist, screens] = await Promise.all([
+  const [{ fake }, { resetNavigation }, auth, watchlist, screens, portfolio] = await Promise.all([
     import("@/test/fake-supabase"),
     import("@/test/navigation"),
     import("@/lib/auth/session"),
     import("@/lib/member/watchlist"),
     import("@/lib/member/screens"),
+    import("@/lib/member/portfolio"),
   ]);
   fake.reset();
   resetNavigation();
   auth.resetAuthForTest();
   watchlist.resetWatchlistForTest();
   screens.resetScreensForTest();
+  portfolio.resetPortfolioForTest();
 });

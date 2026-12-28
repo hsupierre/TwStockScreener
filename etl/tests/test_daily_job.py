@@ -39,6 +39,7 @@ def set_sources(monkeypatch, table: dict[tuple[str, str], list[tuple[str, Any]]]
     )
     monkeypatch.setattr(jobs, "BLOCK_TRADES", lambda f, day: Partial("twse", "block", "official", error="測試未提供"))
     monkeypatch.setattr(jobs, "EX_RIGHTS", ex or {"twse": lambda f, s, e: [], "tpex": lambda f, s, e: []})
+    monkeypatch.setattr(jobs, "run_etfs", lambda ctx: None)  # ETF 另外在 test_etf.py 測試
 
 
 def healthy(official_day=D2, openapi_day=D1):

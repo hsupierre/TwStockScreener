@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
@@ -291,11 +292,20 @@ def fetch_tpex_valuations(f: Fetcher) -> Partial:
 EX_KINDS = {"權": "權", "息": "息", "權息": "權息", "除權": "權", "除息": "息", "除權息": "權息"}
 
 
-def _ex_row(code: Any, day: date | None, kind: Any, prev_close: Any, reference: Any, value: Any, cash: Any = None):
+def _ex_row(
+    accept: Callable[[str], bool],
+    code: Any,
+    day: date | None,
+    kind: Any,
+    prev_close: Any,
+    reference: Any,
+    value: Any,
+    cash: Any = None,
+):
     code = str(code or "").strip()
     ref = positive_or_none(reference)
     kind = EX_KINDS.get(str(kind or "").strip())
-    if not is_common_stock(code) or day is None or kind is None or ref is None:
+    if not accept(code) or day is None or kind is None or ref is None:
         return None
     return {
         "code": code,
@@ -308,7 +318,7 @@ def _ex_row(code: Any, day: date | None, kind: Any, prev_close: Any, reference: 
     }
 
 
-def parse_twse_ex_rights(data: dict[str, Any]) -> list[dict[str, Any]]:
+def parse_twse_ex_rights(data: dict[str, Any], accept: Callable[[str], bool] = is_common_stock) -> list[dict[str, Any]]:
     stat = str(data.get("stat", ""))
     if "沒有符合條件" in stat:
         return []  # 這段期間沒有除權息
@@ -317,6 +327,7 @@ def parse_twse_ex_rights(data: dict[str, Any]) -> list[dict[str, Any]]:
     idx = _index(data["fields"])
     rows = (
         _ex_row(
+            accept,
             _get(r, idx, "股票代號"),
             roc_date(_get(r, idx, "資料日期")),
             _get(r, idx, "權/息"),
@@ -329,13 +340,14 @@ def parse_twse_ex_rights(data: dict[str, Any]) -> list[dict[str, Any]]:
     return [r for r in rows if r]
 
 
-def parse_tpex_ex_rights(data: dict[str, Any]) -> list[dict[str, Any]]:
+def parse_tpex_ex_rights(data: dict[str, Any], accept: Callable[[str], bool] = is_common_stock) -> list[dict[str, Any]]:
     tables = data.get("tables") or []
     if not tables or "fields" not in tables[0]:
         raise ValueError(f"櫃買除權息表異常：{str(data)[:120]}")
     idx = _index(tables[0]["fields"])
     rows = (
         _ex_row(
+            accept,
             _get(r, idx, "代號"),
             roc_date(_get(r, idx, "除權息日期")),
             _get(r, idx, "權/息"),
@@ -349,11 +361,17 @@ def parse_tpex_ex_rights(data: dict[str, Any]) -> list[dict[str, Any]]:
     return [r for r in rows if r]
 
 
-def fetch_twse_ex_rights(f: Fetcher, start: date, end: date) -> list[dict[str, Any]]:
+def fetch_twse_ex_rights(
+    f: Fetcher, start: date, end: date, accept: Callable[[str], bool] = is_common_stock
+) -> list[dict[str, Any]]:
     params = {"startDate": start.strftime("%Y%m%d"), "endDate": end.strftime("%Y%m%d"), "response": "json"}
-    return parse_twse_ex_rights(f.get_json("https://www.twse.com.tw/rwd/zh/exRight/TWT49U", params=params))
+    return parse_twse_ex_rights(f.get_json("https://www.twse.com.tw/rwd/zh/exRight/TWT49U", params=params), accept)
 
 
-def fetch_tpex_ex_rights(f: Fetcher, start: date, end: date) -> list[dict[str, Any]]:
+def fetch_tpex_ex_rights(
+    f: Fetcher, start: date, end: date, accept: Callable[[str], bool] = is_common_stock
+) -> list[dict[str, Any]]:
     params = {"startDate": start.strftime("%Y/%m/%d"), "endDate": end.strftime("%Y/%m/%d"), "response": "json"}
-    return parse_tpex_ex_rights(f.get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ", params=params))
+    return parse_tpex_ex_rights(
+        f.get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ", params=params), accept
+    )

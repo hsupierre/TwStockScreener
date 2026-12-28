@@ -1,6 +1,6 @@
 "use client";
 
-import { LogIn, LogOut, Settings, SlidersHorizontal, Star } from "lucide-react";
+import { LogIn, LogOut, Settings, SlidersHorizontal, Star, Wallet } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -69,6 +69,12 @@ export function UserMenu() {
           <Link href="/watchlist">
             <Star aria-hidden />
             自選股
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/portfolio">
+            <Wallet aria-hidden />
+            我的持倉
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

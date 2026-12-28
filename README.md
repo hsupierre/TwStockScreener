@@ -338,7 +338,16 @@ curl -H "Authorization: Bearer <CRON_SECRET>" https://tw-stock-screener-fawn.ver
   - 選股器的「我的策略」選單可以儲存目前的條件，存的是網址上的查詢字串，所以篩選、排序、欄位都會一起保留。也可以從這個選單直接套用。
   - 管理頁可以看條件摘要、重新命名、刪除。
   - 每人最多 50 個。
-- **帳號設定**（`/account`）：可以刪除帳號，自選股和策略會一起刪除。另有 `/privacy` 隱私權政策頁。
+- **我的持倉**（`/portfolio`，P7a）：
+  - 只記錄買賣，持股、均價、損益都由 `src/lib/portfolio/compute.ts` 從交易紀錄計算，資料庫不存計算結果。
+  - 成本用移動平均法，含買進手續費。未實現損益會先扣掉預估的賣出手續費與證交稅。
+  - 現價是每日收盤價，不是即時報價；「當日損益」是最近一個交易日的損益。
+  - 手續費 0.1425%，可以設定折扣與最低手續費。證交稅率在 `src/lib/portfolio/fees.ts`：個股 0.3%、ETF 0.1%，債券 ETF 依賣出日期判斷是否停徵。每一筆都可以手動修改。
+  - 賣出超過持有股數會擋下；修改、刪除舊的買進造成股數不足也一樣。
+  - 還沒計入現金股利（P7c）。配股先用 0 元的買進記錄。
+  - 每人最多 2,000 筆交易。
+  - 支援新台幣計價的 ETF（代號結尾 K、C 的外幣類別不收）。ETF 只存在 `etfs` 表，不會出現在選股器、產業頁、排行榜與 sitemap。
+- **帳號設定**（`/account`）：可以刪除帳號，自選股、策略和交易紀錄會一起刪除。另有 `/privacy` 隱私權政策頁。
 
 ### 架構：登入狀態只在瀏覽器端處理
 
@@ -378,6 +387,10 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 | `etl_runs` | ETL 執行紀錄 | 只有 service_role |
 | `watchlist_items` | 會員的自選股（每人最多 200 檔） | 只有本人（RLS） |
 | `saved_screens` | 會員儲存的選股條件（每人最多 50 個） | 只有本人（RLS） |
+| `etfs` | ETF 最新收盤價（daily 工作一併更新，也可以單獨執行 `python -m tw_etl etf`） | 只有登入會員能讀 |
+| `security_quotes`（view） | 個股與 ETF 的最新收盤價，持倉頁與搜尋股票用 | 只有登入會員能讀 |
+| `portfolio_transactions` | 會員的買賣紀錄（每人最多 2,000 筆） | 只有本人（RLS） |
+| `portfolio_settings` | 會員的手續費折扣與最低手續費 | 只有本人（RLS） |
 
 慣例：
 
@@ -402,6 +415,9 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 - [x] **P5** 部署與監控
 - [x] **P6a** 會員：Google 登入、自選股、我的策略、刪除帳號
 - [ ] **P6b** Email 通知（需要自有網域與 Resend）
+- [x] **P7a** 我的持倉：交易紀錄、損益計算、手續費設定，支援 ETF（原規劃的 P7b）
+- [ ] **P7c** 股利入帳與含息報酬
+- [ ] **P7d** 資產走勢圖、CSV 匯入匯出
 
 ## 測試方法
 
@@ -518,3 +534,13 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 4. **手動測試**（正式網站）：
    - 用自己的 Google 帳號登入，確認頭像選單、自選股、我的策略都正常。
    - 換一台裝置登入，確認資料同步。
+
+### P7a
+
+1. **單元測試**（`npm test`）：
+   - `src/lib/portfolio/`：分批買進、部分賣出、出清後再買、同一天的順序、配股、賣超、最低手續費、浮點誤差、各類證交稅率、當日損益。
+   - `src/lib/member/portfolio.test.ts`：新增、修改、刪除、擋下賣超、超過 1,000 筆的分頁讀取。
+   - `src/components/portfolio/`：表單試算、搜尋股票、手續費設定。
+2. **ETL**（`cd etl && pytest`）：`tests/test_etf.py`，包含排除外幣類別、除息日漲跌、單一市場失敗。
+3. **RLS 整合測試**（`npm run test:db`）：A 會員讀不到、改不到 B 會員的交易；不存在的代號、未來日期、負數會被拒絕。
+4. **E2E**（`npm run e2e`，`tests/e2e/portfolio.spec.ts`）：從個股頁記錄買進 → 持倉頁核對損益 → 賣出 → 修改 → 刪除。

@@ -64,7 +64,7 @@ export function AccountView() {
           <Card className="border-destructive/40">
             <CardHeader>
               <CardTitle>刪除帳號</CardTitle>
-              <CardDescription>帳號、自選股與我的策略會永久刪除，無法復原。</CardDescription>
+              <CardDescription>帳號、自選股、我的策略與交易紀錄會永久刪除，無法復原。</CardDescription>
             </CardHeader>
             <CardContent>
               <Button variant="destructive" onClick={() => setConfirming(true)}>
@@ -78,8 +78,8 @@ export function AccountView() {
               <DialogHeader>
                 <DialogTitle>確定要刪除帳號嗎？</DialogTitle>
                 <DialogDescription>
-                  {auth.member.email ?? "此帳號"}的自選股與我的策略都會永久刪除。之後仍可用同一個 Google
-                  帳號重新登入，但會是全新的帳號。
+                  {auth.member.email ?? "此帳號"}的自選股、我的策略與交易紀錄都會永久刪除。之後仍可用同一個
+                  Google 帳號重新登入，但會是全新的帳號。
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>

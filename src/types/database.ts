@@ -28,6 +28,7 @@ export type Database = {
           shares_outstanding: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           capital?: number | null
           code: string
@@ -76,6 +77,7 @@ export type Database = {
           trade_value: number | null
           volume: number | null
         }
+        ComputedFields: never
         Insert: {
           block_trade_value?: number | null
           block_volume?: number | null
@@ -130,6 +132,7 @@ export type Database = {
           finished_at: string
           job: string
         }
+        ComputedFields: never
         Insert: {
           as_of: string
           finished_at?: string
@@ -151,6 +154,7 @@ export type Database = {
           period: string
           stock_dividend: number | null
         }
+        ComputedFields: never
         Insert: {
           board_date?: string | null
           cash_dividend?: number | null
@@ -177,9 +181,40 @@ export type Database = {
           },
         ]
       }
+      etfs: {
+        Row: {
+          change: number | null
+          close: number
+          code: string
+          market: string
+          name: string
+          trade_date: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          change?: number | null
+          close: number
+          code: string
+          market: string
+          name: string
+          trade_date: string
+          updated_at?: string
+        }
+        Update: {
+          change?: number | null
+          close?: number
+          code?: string
+          market?: string
+          name?: string
+          trade_date?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       etl_runs: {
         Row: {
-          details: Json
+          details: NonNullable<Json>
           error: string | null
           finished_at: string | null
           id: number
@@ -188,8 +223,9 @@ export type Database = {
           started_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
-          details?: Json
+          details?: NonNullable<Json>
           error?: string | null
           finished_at?: string | null
           id?: never
@@ -199,7 +235,7 @@ export type Database = {
           status?: string
         }
         Update: {
-          details?: Json
+          details?: NonNullable<Json>
           error?: string | null
           finished_at?: string | null
           id?: never
@@ -221,6 +257,7 @@ export type Database = {
           updated_at: string
           value: number | null
         }
+        ComputedFields: never
         Insert: {
           cash_dividend?: number | null
           code: string
@@ -274,6 +311,7 @@ export type Database = {
           updated_at: string
           year: number
         }
+        ComputedFields: never
         Insert: {
           book_value_per_share?: number | null
           code: string
@@ -341,6 +379,7 @@ export type Database = {
           year: number
           yoy: number | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           cum_revenue?: number | null
@@ -375,6 +414,74 @@ export type Database = {
           },
         ]
       }
+      portfolio_settings: {
+        Row: {
+          fee_discount: number
+          min_fee: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          fee_discount?: number
+          min_fee?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          fee_discount?: number
+          min_fee?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      portfolio_transactions: {
+        Row: {
+          code: string
+          created_at: string
+          fee: number
+          id: string
+          note: string
+          price: number
+          shares: number
+          side: string
+          tax: number
+          trade_date: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          code: string
+          created_at?: string
+          fee?: number
+          id?: string
+          note?: string
+          price: number
+          shares: number
+          side: string
+          tax?: number
+          trade_date: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          fee?: number
+          id?: string
+          note?: string
+          price?: number
+          shares?: number
+          side?: string
+          tax?: number
+          trade_date?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       saved_screens: {
         Row: {
           created_at: string
@@ -384,6 +491,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -441,6 +549,7 @@ export type Database = {
           updated_at: string
           volume: number | null
         }
+        ComputedFields: never
         Insert: {
           avg_volume_20d?: number | null
           cash_dividend_avg_5y?: number | null
@@ -533,6 +642,7 @@ export type Database = {
           created_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -570,6 +680,7 @@ export type Database = {
           trade_value: number | null
           volume: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "daily_valuation_code_fkey"
@@ -580,9 +691,25 @@ export type Database = {
           },
         ]
       }
+      security_quotes: {
+        Row: {
+          change: number | null
+          close: number | null
+          code: string | null
+          kind: string | null
+          market: string | null
+          name: string | null
+          price_date: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
     }
     Functions: {
-      delete_my_account: { Args: never; Returns: undefined }
+      delete_my_account: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

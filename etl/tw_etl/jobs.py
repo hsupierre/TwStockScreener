@@ -14,7 +14,7 @@ from .config import Settings
 from .http import Fetcher, FetchError
 from .load.supabase import Supabase, in_filter
 from .runs import Run, track_run
-from .sources import finmind, mops, official, openapi, quotes
+from .sources import etf, finmind, mops, official, openapi, quotes
 from .transform.financials import merge_statements, to_single_quarter
 from .transform.snapshot import (
     SanityError,
@@ -73,16 +73,16 @@ ODD_LOTS: Callable[[Fetcher, date | None], quotes.Partial] = official.fetch_twse
 # 上市鉅額交易（證交所成交股數含鉅額；一般看盤軟體的成交量不含）
 BLOCK_TRADES: Callable[[Fetcher, date | None], quotes.Partial] = official.fetch_twse_block
 # 除權息計算結果表（起訖日期）：用參考價修正除權息日的漲跌，並記錄在 ex_rights（K 線圖標示）
-EX_RIGHTS: dict[str, Callable[[Fetcher, date, date], list[dict[str, Any]]]] = {
+EX_RIGHTS: dict[str, Callable[..., list[dict[str, Any]]]] = {
     "twse": official.fetch_twse_ex_rights,
     "tpex": official.fetch_tpex_ex_rights,
 }
 
 
-def fetch_ex_rights(ctx: Context, market: str, start: date, end: date) -> list[dict[str, Any]] | None:
+def fetch_ex_rights(ctx: Context, market: str, start: date, end: date, **options: Any) -> list[dict[str, Any]] | None:
     """失敗時回傳 None（只影響除權息日的漲跌，不中斷整個工作）。"""
     try:
-        return EX_RIGHTS[market](ctx.fetcher, start, end)
+        return EX_RIGHTS[market](ctx.fetcher, start, end, **options)
     except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
         log.warning("%s 除權息表失敗：%s", market, e)
         return None
@@ -179,8 +179,45 @@ def run_daily(ctx: Context, *, snapshot: bool = True) -> None:
         if not ctx.dry_run:
             cutoff = ctx.today - timedelta(days=VALUATION_RETENTION_DAYS)
             ctx.db.delete("daily_valuation", {"trade_date": f"lt.{cutoff.isoformat()}"})
+    try:
+        run_etfs(ctx)
+    except Exception:  # 失敗已記錄在 etl_runs；ETF 保留前一次的價格，不影響個股
+        log.warning("ETF 行情更新失敗，持倉頁暫時顯示前一次的收盤價")
     if snapshot:
         run_snapshot(ctx)
+
+
+# ── etf：ETF 最新收盤價（會員持倉用）──────────────────────────
+
+ETF_SOURCES: dict[str, Callable[[Fetcher], list[dict[str, Any]]]] = {
+    "twse": etf.fetch_twse_etfs,
+    "tpex": etf.fetch_tpex_etfs,
+}
+
+
+def run_etfs(ctx: Context) -> None:
+    """兩個市場各自處理：其中一個失敗時仍更新另一個，最後以失敗結束，讓紀錄看得出來。"""
+    with track_run(ctx.db, "etf", dry_run=ctx.dry_run) as run:
+        problems: list[str] = []
+        days: list[date] = []
+        for market, fetch in ETF_SOURCES.items():
+            try:
+                rows = fetch(ctx.fetcher)
+            except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
+                problems.append(f"{market}：{e}")
+                continue
+            if len(rows) < etf.MIN_ROWS[market]:
+                problems.append(f"{market}：只有 {len(rows)} 檔")
+                continue
+            day = max(r["trade_date"] for r in rows)
+            ex = fetch_ex_rights(ctx, market, day, day, accept=etf.is_twd_etf)
+            fixed = etf.apply_ex_dividend(rows, ex or [])
+            run.rows_written += ctx.write("etfs", rows, "code")
+            run.details[market] = f"{len(rows)} 檔，除息 {fixed}"
+            days.append(day)
+        run.as_of = max(days).isoformat() if days else None
+        if problems:
+            raise SanityError("；".join(problems))
 
 
 # ── monthly：最新月營收 ───────────────────────────────────

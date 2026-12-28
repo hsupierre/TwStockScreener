@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
   title: "登入",
-  description: "登入後可以建立自選股清單、儲存自己的選股策略。",
+  description: "登入後可以建立自選股清單、儲存自己的選股策略、記錄持倉並計算損益。",
   robots: { index: false },
 };
 
@@ -20,6 +20,7 @@ export default function LoginPage() {
         <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>把關注的股票加入自選股，一頁看完重點指標</li>
           <li>把選股條件存成「我的策略」，下次一鍵套用</li>
+          <li>記錄買賣，自動計算「我的持倉」的均價與損益</li>
         </ul>
       </div>
       {/* 讀取 ?next= 與 ?error=，必須在 Suspense 內 */}

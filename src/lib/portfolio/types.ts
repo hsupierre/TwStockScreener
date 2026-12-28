@@ -1,0 +1,32 @@
+import type { Tables } from "@/types/database";
+
+export type Side = "buy" | "sell";
+export type SecurityKind = "stock" | "etf";
+
+export type Transaction = Pick<
+  Tables<"portfolio_transactions">,
+  "id" | "code" | "trade_date" | "shares" | "price" | "fee" | "tax" | "note" | "created_at"
+> & { side: Side };
+
+/** 使用者填寫的內容（id、建立時間由資料庫產生）。 */
+export type TransactionInput = Omit<Transaction, "id" | "created_at">;
+
+export interface Security {
+  code: string;
+  name: string;
+  kind: SecurityKind;
+}
+
+/** 最新收盤價；下市或沒有成交紀錄時 close 為 null。 */
+export interface Quote extends Security {
+  close: number | null;
+  change: number | null;
+  price_date: string | null;
+}
+
+export interface FeeSettings {
+  /** 手續費折扣：1 = 無折扣，0.6 = 6 折 */
+  fee_discount: number;
+  /** 每筆最低手續費（元） */
+  min_fee: number;
+}

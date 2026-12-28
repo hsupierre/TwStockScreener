@@ -1,6 +1,6 @@
 /**
  * 單元測試用的瀏覽器端 Supabase client（記憶體資料表，不連網路）。
- * 只實作會員功能用到的部分：auth 事件、select/insert/update/delete、eq、order、single、rpc。
+ * 只實作會員功能用到的部分：auth 事件、select/insert/update/delete、eq、in、or（ilike）、order、range、single、rpc、upsert。
  * vitest.setup.ts 會把 `@/lib/supabase/client` 換成這個。
  */
 import type { Session, User } from "@supabase/supabase-js";
@@ -29,7 +29,12 @@ export const fake = {
 
   reset() {
     this.session = null;
-    this.tables = { watchlist_items: [], saved_screens: [] };
+    this.tables = {
+      watchlist_items: [],
+      saved_screens: [],
+      portfolio_transactions: [],
+      portfolio_settings: [],
+    };
     this.nextError = null;
     this.listeners = [];
     this.seq = 0;
@@ -45,15 +50,15 @@ export const fake = {
 };
 
 /** 登入就能讀的資料表（沒有 user_id），對應 migration 裡只開放給 authenticated 的 view。 */
-const MEMBER_READABLE = new Set(["daily_prices"]);
+const MEMBER_READABLE = new Set(["daily_prices", "security_quotes"]);
 
 class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
   private op: "select" | "insert" | "update" | "delete" = "select";
   private payload: Row | null = null;
-  private filters: [string, unknown][] = [];
-  private orderBy: string | null = null;
-  private descending = false;
-  private max: number | null = null;
+  private filters: ((r: Row) => boolean)[] = [];
+  private orders: { column: string; dir: 1 | -1 }[] = [];
+  private window: [number, number] | null = null;
+  private merge = false;
   private returning = false;
   private one = false;
 
@@ -68,6 +73,11 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
     this.payload = row;
     return this;
   }
+  /** 每人一列的設定表：已有資料就更新 */
+  upsert(row: Row) {
+    this.merge = true;
+    return this.insert(row);
+  }
   update(values: Row) {
     this.op = "update";
     this.payload = values;
@@ -78,16 +88,32 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
     return this;
   }
   eq(column: string, value: unknown) {
-    this.filters.push([column, value]);
+    this.filters.push((r) => r[column] === value);
+    return this;
+  }
+  in(column: string, values: readonly unknown[]) {
+    this.filters.push((r) => values.includes(r[column]));
+    return this;
+  }
+  /** 只支援 `欄位.ilike."樣式"`，% 為萬用字元 */
+  or(expression: string) {
+    const tests = [...expression.matchAll(/(\w+)\.ilike\."([^"]*)"/g)].map(([, column, pattern]) => {
+      const re = new RegExp(`^${pattern!.replaceAll("%", ".*")}$`, "i");
+      return (r: Row) => re.test(String(r[column!]));
+    });
+    this.filters.push((r) => tests.some((t) => t(r)));
     return this;
   }
   order(column: string, opts?: { ascending?: boolean }) {
-    this.orderBy = column;
-    this.descending = opts?.ascending === false;
+    this.orders.push({ column, dir: opts?.ascending === false ? -1 : 1 });
     return this;
   }
   limit(n: number) {
-    this.max = n;
+    this.window = [0, n];
+    return this;
+  }
+  range(from: number, to: number) {
+    this.window = [from, to + 1];
     return this;
   }
   single() {
@@ -106,10 +132,13 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
     const rows = (fake.tables[this.table] ??= []);
     // RLS：會員資料只看得到自己的；行情（daily_prices）登入就能讀
     const own = (r: Row) => MEMBER_READABLE.has(this.table) || r.user_id === userId;
-    const match = (r: Row) => own(r) && this.filters.every(([k, v]) => r[k] === v);
+    const match = (r: Row) => own(r) && this.filters.every((f) => f(r));
 
     let result: Row[];
-    if (this.op === "insert") {
+    const existing = this.merge ? rows.find(own) : undefined;
+    if (existing) {
+      result = [Object.assign(existing, this.payload)];
+    } else if (this.op === "insert") {
       fake.seq += 1;
       const row: Row = {
         id: `id-${fake.seq}`,
@@ -131,12 +160,16 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
       fake.tables[this.table] = rows.filter((r) => !match(r));
     } else {
       result = rows.filter(match);
-      if (this.orderBy) {
-        const key = this.orderBy;
-        const dir = this.descending ? -1 : 1;
-        result = [...result].sort((a, b) => dir * String(a[key]).localeCompare(String(b[key])));
+      if (this.orders.length > 0) {
+        result = [...result].sort((a, b) => {
+          for (const { column, dir } of this.orders) {
+            const c = dir * String(a[column]).localeCompare(String(b[column]));
+            if (c !== 0) return c;
+          }
+          return 0;
+        });
       }
-      if (this.max !== null) result = result.slice(0, this.max);
+      if (this.window) result = result.slice(...this.window);
     }
 
     if (this.op !== "select" && !this.returning) return { data: null, error: null };

@@ -149,6 +149,92 @@ describe("我的策略 saved_screens", () => {
   });
 });
 
+describe("我的持倉 portfolio_transactions / portfolio_settings", () => {
+  const buy = { side: "buy", trade_date: "2026-12-01", shares: 1000, price: 100.5, fee: 143 };
+  let id = "";
+
+  it("可以新增、修改自己的（個股與 ETF）；看不到、改不到、刪不到別人的", async () => {
+    const { data, error } = await a.db
+      .from("portfolio_transactions")
+      .insert({ ...buy, code: CODE_1 })
+      .select("id, user_id, price, tax, note")
+      .single();
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ user_id: a.id, price: 100.5, tax: 0, note: "" });
+    id = data!.id;
+    expect((await a.db.from("portfolio_transactions").insert({ ...buy, code: "0050" })).error).toBeNull();
+    const edited = await a.db
+      .from("portfolio_transactions")
+      .update({ shares: 500 })
+      .eq("id", id)
+      .select("shares");
+    expect(edited.data).toEqual([{ shares: 500 }]);
+
+    expect((await b.db.from("portfolio_transactions").select("id")).data).toEqual([]);
+    const hacked = await b.db.from("portfolio_transactions").update({ shares: 1 }).eq("id", id).select("id");
+    expect(hacked.data).toEqual([]);
+    await b.db.from("portfolio_transactions").delete().eq("id", id);
+    const { data: row } = await admin.from("portfolio_transactions").select("shares").eq("id", id).single();
+    expect(row?.shares).toBe(500);
+  });
+
+  it("不能偽造或轉移 user_id；匿名不能讀寫", async () => {
+    const forged = await b.db.from("portfolio_transactions").insert({ ...buy, code: CODE_1, user_id: a.id });
+    expect(forged.error?.code).toBe("42501");
+    const moved = await a.db.from("portfolio_transactions").update({ user_id: b.id }).eq("id", id);
+    expect(moved.error?.code).toBe("42501");
+    for (const table of ["portfolio_transactions", "portfolio_settings", "etfs"] as const) {
+      expect((await anon.from(table).select("*").limit(1)).error?.code, table).toBe("42501");
+    }
+    expect((await anon.from("security_quotes").select("*").limit(1)).error?.code).toBe("42501");
+  });
+
+  it("拒絕不存在的代號、未來日期與不合理的數字", async () => {
+    const insert = async (over: object) =>
+      (await a.db.from("portfolio_transactions").insert({ ...buy, code: CODE_1, ...over })).error?.code;
+    expect(await insert({ code: "ZZZZ" })).toBe("23503");
+    expect(await insert({ trade_date: "2099-01-01" })).toBe("23514");
+    expect(await insert({ shares: 0 })).toBe("23514");
+    expect(await insert({ price: -1 })).toBe("23514");
+    expect(await insert({ side: "short" })).toBe("23514");
+    expect(await insert({ note: "x".repeat(101) })).toBe("23514");
+    const changed = await a.db.from("portfolio_transactions").update({ code: "ZZZZ" }).eq("id", id);
+    expect(changed.error?.code).toBe("23503");
+  });
+
+  it("每人最多 2,000 筆（trigger）", async () => {
+    const rows = Array.from({ length: 2000 }, () => ({ ...buy, code: CODE_1 }));
+    expect((await b.db.from("portfolio_transactions").insert(rows)).error).toBeNull();
+    const { error } = await b.db.from("portfolio_transactions").insert({ ...buy, code: CODE_1 });
+    expect(error?.hint).toBe("member_limit");
+  });
+
+  it("手續費設定：upsert 自己的一列；看不到別人的；超出範圍被拒絕", async () => {
+    const save = (fee_discount: number, min_fee: number) =>
+      a.db.from("portfolio_settings").upsert({ fee_discount, min_fee }, { onConflict: "user_id" });
+    expect((await save(0.6, 20)).error).toBeNull();
+    expect((await save(0.28, 1)).error).toBeNull();
+    const { data } = await a.db.from("portfolio_settings").select("user_id, fee_discount, min_fee");
+    expect(data).toEqual([{ user_id: a.id, fee_discount: 0.28, min_fee: 1 }]);
+    expect((await b.db.from("portfolio_settings").select("user_id")).data).toEqual([]);
+    expect((await save(1.5, 1)).error?.code).toBe("23514");
+  });
+
+  it("security_quotes：個股與 ETF 都有收盤價；會員不能寫入 ETF", async () => {
+    const { data, error } = await a.db
+      .from("security_quotes")
+      .select("code, kind, close, price_date")
+      .in("code", [CODE_1, "0050"]);
+    expect(error).toBeNull();
+    expect(Object.fromEntries(data!.map((r) => [r.code, r.kind]))).toEqual({
+      [CODE_1]: "stock",
+      "0050": "etf",
+    });
+    for (const r of data!) expect(r.close, r.code!).toBeGreaterThan(0);
+    expect((await a.db.from("etfs").update({ close: 1 }).eq("code", "0050")).error?.code).toBe("42501");
+  });
+});
+
 describe("日 K 線圖 daily_prices（會員限定）", () => {
   it("匿名讀不到每日行情（daily_valuation 與 daily_prices）", async () => {
     expect((await anon.from("daily_valuation").select("code").limit(1)).error?.code).toBe("42501");
@@ -222,6 +308,11 @@ describe("刪除帳號 delete_my_account()", () => {
       .select("id", { count: "exact", head: true })
       .eq("user_id", b.id);
     expect(count).toBe(0);
+    const trades = await admin
+      .from("portfolio_transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", b.id);
+    expect(trades.count).toBe(0);
 
     // A 不受影響
     expect((await admin.auth.admin.getUserById(a.id)).data.user?.id).toBe(a.id);

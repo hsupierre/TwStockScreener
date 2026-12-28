@@ -7,6 +7,7 @@ import { DailyChart } from "@/components/stock/daily-chart";
 import { EpsChart, RevenueChart } from "@/components/stock/lazy-charts";
 import { DividendTable, QuarterlyTable } from "@/components/stock/financial-tables";
 import { WatchButton } from "@/components/member/watch-button";
+import { TradeButton } from "@/components/portfolio/trade-button";
 import { KeyMetrics } from "@/components/stock/key-metrics";
 import { PeerComparison } from "@/components/stock/peer-comparison";
 import { PriceSummary } from "@/components/stock/price-summary";
@@ -151,6 +152,7 @@ export default async function StockPage({ params }: PageProps<"/stocks/[code]">)
           {snapshot && <PriceSummary snapshot={snapshot} />}
           <div className="flex flex-col items-end gap-2">
             <WatchButton code={code} name={company.name} />
+            <TradeButton code={code} name={company.name} />
             {company.industry && (
               <Button asChild variant="outline" size="sm">
                 <Link href={screenerHref({ ind: [company.industry] }) as Route}>同產業選股</Link>
