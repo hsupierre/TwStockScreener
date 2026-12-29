@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -129,6 +129,121 @@ describe("PortfolioView", () => {
     await waitFor(() => expect(fake.tables.portfolio_settings).toMatchObject([{ fee_discount: 0.28 }]));
     // 賣出手續費 1567 → 438（1,100,000 × 0.1425% × 0.28 = 438.9）
     await waitFor(() => expect(screen.getByLabelText("持倉總覽")).toHaveTextContent("+94,837"));
+  });
+});
+
+describe("股利", () => {
+  const EVENTS = [
+    { code: "2330", trade_date: "2026-03-17", cash_dividend: 6, stock_per_1000: 0 },
+    { code: "2330", trade_date: "2026-06-11", cash_dividend: 7.5, stock_per_1000: 0 },
+    { code: "2330", trade_date: "2025-12-11", cash_dividend: 5, stock_per_1000: 0 }, // 買進之前
+  ];
+  const pending = () => screen.queryByRole("table", { name: "待確認股利" });
+  const records = () => screen.findByRole("table", { name: "股利紀錄，新的在前" });
+
+  it("全部入帳 → 含息損益更新 → 刪除後重新出現", async () => {
+    signIn([BUY]);
+    fake.tables.ex_rights = EVENTS;
+    const user = userEvent.setup();
+    render(<PortfolioView />);
+    await user.click(await screen.findByRole("button", { name: "全部入帳（2 筆）" }));
+    await waitFor(() => expect(pending()).not.toBeInTheDocument());
+    expect(fake.tables.portfolio_dividends).toMatchObject([
+      { ex_date: "2026-06-11", shares: 1000, cash: 7500, stock_shares: 0 },
+      { ex_date: "2026-03-17", shares: 1000, cash: 6000, stock_shares: 0 },
+    ]);
+    const summary = screen.getByLabelText("持倉總覽");
+    expect(summary).toHaveTextContent("現金股利13,500");
+    expect(summary).toHaveTextContent("含息總損益+107,208"); // 93,708 + 13,500
+
+    await user.click(within(await records()).getByRole("button", { name: "刪除 2026-03-17 台積電 股利" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "刪除" }));
+    expect(await screen.findByRole("button", { name: "入帳 2026-03-17 台積電" })).toBeInTheDocument();
+  });
+
+  it("修改成實際入帳金額；略過", async () => {
+    signIn([BUY]);
+    fake.tables.ex_rights = EVENTS;
+    const user = userEvent.setup();
+    render(<PortfolioView />);
+    await user.click(await screen.findByRole("button", { name: "修改後入帳 2026-06-11 台積電" }));
+    const dialog = screen.getByRole("dialog", { name: "確認股利" });
+    expect(within(dialog).getByText("除權息前持有 1,000 股")).toBeInTheDocument();
+    const cash = within(dialog).getByLabelText("現金股利（元）");
+    expect(cash).toHaveValue("7500");
+    await user.clear(cash);
+    await user.type(cash, "7490");
+    await user.click(within(dialog).getByRole("button", { name: "入帳" }));
+    await waitFor(() => expect(fake.tables.portfolio_dividends).toMatchObject([{ cash: 7490 }]));
+
+    await user.click(await screen.findByRole("button", { name: "略過 2026-03-17 台積電" }));
+    expect(await screen.findByText("已略過")).toBeInTheDocument();
+    expect(pending()).not.toBeInTheDocument();
+  });
+
+  it("交易修改後持股不同：提示並可以套用新的試算", async () => {
+    signIn([{ ...BUY, shares: 2000 }]);
+    fake.tables.ex_rights = EVENTS.slice(0, 1);
+    fake.tables.portfolio_dividends = [
+      {
+        id: "d1",
+        user_id: "alice",
+        code: "2330",
+        ex_date: "2026-03-17",
+        shares: 1000,
+        cash: 6000,
+        stock_shares: 0,
+        note: "",
+      },
+    ];
+    const user = userEvent.setup();
+    render(<PortfolioView />);
+    expect(await screen.findByText("目前為 2,000 股，請確認")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "修改 2026-03-17 台積電 股利" }));
+    await user.click(screen.getByRole("button", { name: "套用" }));
+    await user.click(screen.getByRole("button", { name: "儲存" }));
+    await waitFor(() => expect(screen.queryByText("目前為 2,000 股，請確認")).not.toBeInTheDocument());
+    expect(fake.tables.portfolio_dividends).toMatchObject([{ shares: 2000, cash: 12000 }]);
+  });
+
+  it("手動新增；同一天重複會被擋下", async () => {
+    signIn([BUY]);
+    const user = userEvent.setup();
+    render(<PortfolioView />);
+    for (const attempt of [1, 2]) {
+      await user.click(await screen.findByRole("button", { name: "新增股利" }));
+      const dialog = screen.getByRole("dialog", { name: "新增股利" });
+      await pick(user, dialog, "2330", /2330/);
+      fireEvent.change(within(dialog).getByLabelText("除權息日"), { target: { value: "2026-09-16" } });
+      await user.type(within(dialog).getByLabelText("現金股利（元）"), "100");
+      await user.click(within(dialog).getByRole("button", { name: "入帳" }));
+      if (attempt === 1) await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      else expect(await within(dialog).findByRole("alert")).toHaveTextContent("已經有股利紀錄");
+    }
+  });
+
+  it("刪除配股會造成賣超時擋下", async () => {
+    signIn([BUY, { ...BUY, id: "sell-1", side: "sell", trade_date: "2026-09-01", shares: 1100 }]);
+    fake.tables.portfolio_dividends = [
+      {
+        id: "d1",
+        user_id: "alice",
+        code: "2330",
+        ex_date: "2026-08-03",
+        shares: 1000,
+        cash: 0,
+        stock_shares: 100,
+        note: "",
+      },
+    ];
+    const user = userEvent.setup();
+    render(<PortfolioView />);
+    await user.click(within(await records()).getByRole("button", { name: "刪除 2026-08-03 台積電 股利" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "刪除" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("請先處理賣出紀錄")),
+    );
+    expect(fake.tables.portfolio_dividends).toHaveLength(1);
   });
 });
 

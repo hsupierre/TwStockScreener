@@ -344,7 +344,12 @@ curl -H "Authorization: Bearer <CRON_SECRET>" https://tw-stock-screener-fawn.ver
   - 現價是每日收盤價，不是即時報價；「當日損益」是最近一個交易日的損益。
   - 手續費 0.1425%，可以設定折扣與最低手續費。證交稅率在 `src/lib/portfolio/fees.ts`：個股 0.3%、ETF 0.1%，債券 ETF 依賣出日期判斷是否停徵。每一筆都可以手動修改。
   - 賣出超過持有股數會擋下；修改、刪除舊的買進造成股數不足也一樣。
-  - 還沒計入現金股利（P7c）。配股先用 0 元的買進記錄。
+  - **股利**（P7c，`src/lib/portfolio/dividends.ts`）：
+    - 依 `ex_rights` 和除權息日前的持股試算，列在「待確認股利」，會員確認後才寫入 `portfolio_dividends`。現金與配股都是 0 代表略過，不再提示。
+    - 金額是「股數 × 每股股利」，沒有扣匯費與二代健保補充保費（ETF 只有部分配息要計費，無法準確試算），由會員改成實際入帳金額。
+    - 現金股利不影響均價，另外計算含息報酬率與含息總損益；部分賣出時，目前持股的股利依比例減少。
+    - 配股在除權日加入持股，成本為 0，均價會下降。股票分割增加的股數，用 0 元的買進記錄。
+    - 紀錄會保存當時的持股；之後修改交易造成持股不同時，畫面會提示。
   - 每人最多 2,000 筆交易。
   - 支援新台幣計價的 ETF（代號結尾 K、C 的外幣類別不收）。ETF 只存在 `etfs` 表，不會出現在選股器、產業頁、排行榜與 sitemap。
 - **帳號設定**（`/account`）：可以刪除帳號，自選股、策略和交易紀錄會一起刪除。另有 `/privacy` 隱私權政策頁。
@@ -378,7 +383,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 | `companies` | 公司基本資料、市場別、產業、財報格式 | 公開唯讀 |
 | `daily_valuation` | 每日開高低收、成交量、本益比、殖利率、股價淨值比 | 只有登入會員能讀 |
 | `daily_prices`（view） | 日 K 線圖用，成交量已扣零股與鉅額，附除權息欄位 | 只有登入會員能讀 |
-| `ex_rights` | 除權息計算結果（類別、前一日收盤、參考價、權息值） | 只有登入會員能讀 |
+| `ex_rights` | 個股與 ETF 的除權息（類別、前一日收盤、參考價、權息值、每股現金、每千股配股），2016 年起 | 只有登入會員能讀 |
 | `monthly_revenue` | 月營收、月增率、年增率、累計 | 公開唯讀 |
 | `financials_quarterly` | 季報（損益與現金流為單季值、資產負債為期末值） | 公開唯讀 |
 | `dividends` | 股利分派 | 公開唯讀 |
@@ -390,6 +395,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 | `etfs` | ETF 最新收盤價（daily 工作一併更新，也可以單獨執行 `python -m tw_etl etf`） | 只有登入會員能讀 |
 | `security_quotes`（view） | 個股與 ETF 的最新收盤價，持倉頁與搜尋股票用 | 只有登入會員能讀 |
 | `portfolio_transactions` | 會員的買賣紀錄（每人最多 2,000 筆） | 只有本人（RLS） |
+| `portfolio_dividends` | 會員確認入帳的股利（每人最多 2,000 筆） | 只有本人（RLS） |
 | `portfolio_settings` | 會員的手續費折扣與最低手續費 | 只有本人（RLS） |
 
 慣例：
@@ -416,7 +422,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 - [x] **P6a** 會員：Google 登入、自選股、我的策略、刪除帳號
 - [ ] **P6b** Email 通知（需要自有網域與 Resend）
 - [x] **P7a** 我的持倉：交易紀錄、損益計算、手續費設定，支援 ETF（原規劃的 P7b）
-- [ ] **P7c** 股利入帳與含息報酬
+- [x] **P7c** 股利入帳與含息報酬
 - [ ] **P7d** 資產走勢圖、CSV 匯入匯出
 
 ## 測試方法
@@ -544,3 +550,10 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 2. **ETL**（`cd etl && pytest`）：`tests/test_etf.py`，包含排除外幣類別、除息日漲跌、單一市場失敗。
 3. **RLS 整合測試**（`npm run test:db`）：A 會員讀不到、改不到 B 會員的交易；不存在的代號、未來日期、負數會被拒絕。
 4. **E2E**（`npm run e2e`，`tests/e2e/portfolio.spec.ts`）：從個股頁記錄買進 → 持倉頁核對損益 → 賣出 → 修改 → 刪除。
+
+### P7c
+
+1. **單元測試**（`npm test`）：`src/lib/portfolio/dividends.test.ts`（除權息日前後買賣、配股影響後續持股、含息報酬率、除權息日的當日損益）、`src/components/portfolio/`（全部入帳、修改、略過、刪除）。
+2. **ETL**（`cd etl && pytest`）：`tests/test_ex_rights.py`，包含證交所明細的配股數反推、單檔失敗時繼續、逐月回補。
+3. **除權息歷史**：`python -m tw_etl ex-rights --from-year 2016`，約 1 小時，可以中斷後重跑（證交所的配股要逐檔查明細）。平常由 daily 更新。
+4. **RLS 整合測試**（`npm run test:db`）與 **E2E**（`npm run e2e`）：入帳台積電的股利並核對金額。

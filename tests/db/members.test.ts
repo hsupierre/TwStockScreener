@@ -235,6 +235,64 @@ describe("我的持倉 portfolio_transactions / portfolio_settings", () => {
   });
 });
 
+describe("股利 portfolio_dividends", () => {
+  // CODE_1 在 beforeAll 才取得，所以用函式
+  const row = () => ({ code: CODE_1, ex_date: "2026-12-01", shares: 1000, cash: 6000, stock_shares: 0 });
+
+  it("只能讀寫自己的；同一檔同一天只能有一筆", async () => {
+    const { data, error } = await a.db
+      .from("portfolio_dividends")
+      .insert([row(), { ...row(), code: "0050", stock_shares: 5 }])
+      .select("id, code, user_id, stock_shares");
+    expect(error).toBeNull();
+    expect(data!.map((r) => [r.user_id, r.stock_shares])).toEqual([
+      [a.id, 0],
+      [a.id, 5],
+    ]);
+    expect((await a.db.from("portfolio_dividends").insert(row())).error?.code).toBe("23505");
+    const id = data![0]!.id;
+    const edited = await a.db.from("portfolio_dividends").update({ cash: 5990 }).eq("id", id).select("cash");
+    expect(edited.data).toEqual([{ cash: 5990 }]);
+
+    expect((await b.db.from("portfolio_dividends").select("id")).data).toEqual([]);
+    expect(
+      (await b.db.from("portfolio_dividends").update({ cash: 1 }).eq("id", id).select("id")).data,
+    ).toEqual([]);
+    await b.db.from("portfolio_dividends").delete().eq("id", id);
+    const { data: kept } = await admin.from("portfolio_dividends").select("cash").eq("id", id).single();
+    expect(kept?.cash).toBe(5990);
+    // 留一筆給「刪除帳號」測試
+    expect((await b.db.from("portfolio_dividends").insert(row())).error).toBeNull();
+  });
+
+  it("拒絕偽造 user_id、改除權息日、未來日期、不存在的代號、負數；匿名不能讀", async () => {
+    const insert = async (over: object) =>
+      (await a.db.from("portfolio_dividends").insert({ ...row(), ex_date: "2026-11-01", ...over })).error
+        ?.code;
+    expect(await insert({ user_id: b.id })).toBe("42501");
+    expect(await insert({ ex_date: "2099-01-01" })).toBe("23514");
+    expect(await insert({ code: "ZZZZ" })).toBe("23503");
+    expect(await insert({ cash: -1 })).toBe("23514");
+    const moved = await a.db.from("portfolio_dividends").update({ ex_date: "2026-01-01" }).eq("code", CODE_1);
+    expect(moved.error?.code).toBe("42501");
+    expect((await anon.from("portfolio_dividends").select("id").limit(1)).error?.code).toBe("42501");
+  });
+
+  it("ex_rights：有現金與配股明細，也包含 ETF", async () => {
+    const { data, error } = await a.db
+      .from("ex_rights")
+      .select("code, trade_date, cash_dividend, stock_per_1000")
+      .in("code", ["2812", "00946"])
+      .eq("trade_date", "2026-08-04")
+      .order("code");
+    expect(error).toBeNull();
+    expect(data).toEqual([
+      { code: "00946", trade_date: "2026-08-04", cash_dividend: 0.058, stock_per_1000: 0 },
+      { code: "2812", trade_date: "2026-08-04", cash_dividend: 0.39, stock_per_1000: 67 },
+    ]);
+  });
+});
+
 describe("日 K 線圖 daily_prices（會員限定）", () => {
   it("匿名讀不到每日行情（daily_valuation 與 daily_prices）", async () => {
     expect((await anon.from("daily_valuation").select("code").limit(1)).error?.code).toBe("42501");
@@ -313,6 +371,11 @@ describe("刪除帳號 delete_my_account()", () => {
       .select("id", { count: "exact", head: true })
       .eq("user_id", b.id);
     expect(trades.count).toBe(0);
+    const received = await admin
+      .from("portfolio_dividends")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", b.id);
+    expect(received.count).toBe(0);
 
     // A 不受影響
     expect((await admin.auth.admin.getUserById(a.id)).data.user?.id).toBe(a.id);

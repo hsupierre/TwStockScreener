@@ -2,6 +2,7 @@
 
     python -m tw_etl daily                  # 公司、行情、估值 → 快照
     python -m tw_etl etf                    # 只更新 ETF 收盤價（daily 已包含）
+    python -m tw_etl ex-rights --from-year 2016       # 回補除權息歷史（個股與 ETF，股利提示用）
     python -m tw_etl monthly                # 最新月營收 → 快照
     python -m tw_etl quarterly [--years 2025 2026]
     python -m tw_etl dividends [--years 2025 2026]   # 董事會決議年度
@@ -28,6 +29,7 @@ from .jobs import (
     run_daily,
     run_dividends,
     run_etfs,
+    run_ex_rights_history,
     run_monthly,
     run_quarterly,
     run_snapshot,
@@ -48,6 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("daily", parents=[common])
     sub.add_parser("etf", parents=[common])
+    x = sub.add_parser("ex-rights", parents=[common])
+    x.add_argument("--from-year", type=int, default=2016)
     sub.add_parser("monthly", parents=[common])
     q = sub.add_parser("quarterly", parents=[common])
     q.add_argument("--years", type=int, nargs="+")
@@ -111,6 +115,8 @@ def _run(args: argparse.Namespace, settings: Settings, db: Supabase) -> int:
                 run_daily(ctx)
             case "etf":
                 run_etfs(ctx)
+            case "ex-rights":
+                run_ex_rights_history(ctx, args.from_year)
             case "monthly":
                 run_monthly(ctx)
             case "quarterly":

@@ -13,6 +13,7 @@ import httpx
 from .config import Settings
 from .http import Fetcher, FetchError
 from .load.supabase import Supabase, in_filter
+from .parse import is_common_stock
 from .runs import Run, track_run
 from .sources import etf, finmind, mops, official, openapi, quotes
 from .transform.financials import merge_statements, to_single_quarter
@@ -86,6 +87,40 @@ def fetch_ex_rights(ctx: Context, market: str, start: date, end: date, **options
     except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
         log.warning("%s 除權息表失敗：%s", market, e)
         return None
+
+
+# 證交所「權」「權息」的現金與配股要逐檔查明細
+EX_DETAIL: Callable[..., tuple[float, float]] = official.fetch_twse_ex_detail
+EX_DETAIL_RETRY_DAYS = 30
+
+
+def fill_ex_details(ctx: Context, since: date) -> dict[str, int]:
+    """補上 ex_rights 還沒有的現金股利與配股數；失敗的留到下次再補。"""
+    if ctx.dry_run:
+        return {"filled": 0, "failed": 0}
+    pending = ctx.db.select_all(
+        "ex_rights",
+        select="code,trade_date,prev_close,value",
+        order="trade_date.desc,code",
+        filters={"stock_per_1000": "is.null", "trade_date": f"gte.{since.isoformat()}"},
+    )
+    filled = failed = 0
+    for r in pending:
+        try:
+            cash, stock = EX_DETAIL(
+                ctx.fetcher, r["code"], date.fromisoformat(r["trade_date"]), r["prev_close"], r["value"]
+            )
+        except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
+            log.warning("%s %s 除權息明細失敗：%s", r["code"], r["trade_date"], e)
+            failed += 1
+            continue
+        ctx.db.update(
+            "ex_rights",
+            {"code": f"eq.{r['code']}", "trade_date": f"eq.{r['trade_date']}"},
+            {"cash_dividend": cash, "stock_per_1000": stock},
+        )
+        filled += 1
+    return {"filled": filled, "failed": failed}
 
 
 # FinMind 免費額度有限，降級模式只補市值最大的這些股票
@@ -174,6 +209,7 @@ def run_daily(ctx: Context, *, snapshot: bool = True) -> None:
         run.details["daily_valuation"] = len(daily)
         if ex_rows:
             run.rows_written += ctx.write("ex_rights", _only_known(ex_rows, known), "code,trade_date")
+        run.details["ex_details"] = fill_ex_details(ctx, ctx.today - timedelta(days=EX_DETAIL_RETRY_DAYS))
         run.as_of = max(r["trade_date"] for r in daily).isoformat() if daily else None
 
         if not ctx.dry_run:
@@ -213,11 +249,41 @@ def run_etfs(ctx: Context) -> None:
             ex = fetch_ex_rights(ctx, market, day, day, accept=etf.is_twd_etf)
             fixed = etf.apply_ex_dividend(rows, ex or [])
             run.rows_written += ctx.write("etfs", rows, "code")
+            if ex:
+                run.rows_written += ctx.write("ex_rights", ex, "code,trade_date")
             run.details[market] = f"{len(rows)} 檔，除息 {fixed}"
             days.append(day)
         run.as_of = max(days).isoformat() if days else None
         if problems:
             raise SanityError("；".join(problems))
+
+
+# ── ex-rights：除權息歷史（會員股利提示用）────────────────────
+
+
+def run_ex_rights_history(ctx: Context, from_year: int) -> None:
+    """逐月回補個股與 ETF 的除權息，再補證交所的明細。可以中斷後重跑：已有明細的不會再查。"""
+    for host in ("www.twse.com.tw", "www.tpex.org.tw"):
+        ctx.fetcher.set_min_interval(host, 2.0)
+    with track_run(ctx.db, "ex-rights", dry_run=ctx.dry_run) as run:
+        problems: list[str] = []
+        start = date(from_year, 1, 1)
+        while start <= ctx.today:
+            following = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+            end = min(following - timedelta(days=1), ctx.today)
+            for market in MARKETS:
+                rows = fetch_ex_rights(
+                    ctx, market, start, end, accept=lambda c: is_common_stock(c) or etf.is_twd_etf(c)
+                )
+                if rows is None:
+                    problems.append(f"{market} {start:%Y-%m}")
+                elif rows:
+                    run.rows_written += ctx.write("ex_rights", rows, "code,trade_date")
+            start = following
+        run.details["ex_details"] = fill_ex_details(ctx, date(from_year, 1, 1))
+        run.as_of = ctx.today.isoformat()
+        if problems:
+            raise SanityError("這些月份抓取失敗，請重跑：" + "、".join(problems))
 
 
 # ── monthly：最新月營收 ───────────────────────────────────

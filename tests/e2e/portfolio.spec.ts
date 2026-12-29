@@ -76,3 +76,36 @@ test("搜尋並記錄 ETF", async ({ page, member: _ }) => {
   await expect(holding(page, /0050/)).toContainText("ETF");
   await expect(page.getByLabel("持倉總覽")).toContainText("成本 2,660");
 });
+
+test("股利：依除息資料試算 → 入帳 → 含息損益 → 刪除", async ({ page, member: _ }) => {
+  await page.goto("/stocks/2330");
+  await page.getByRole("button", { name: "記錄交易" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("成交日期").fill("2026-09-01");
+  await dialog.getByLabel("股數").fill("1000");
+  await dialog.getByLabel("成交價").fill("1000");
+  await dialog.getByRole("button", { name: "儲存" }).click();
+  await expect(page.getByText("已新增 台積電 的買進紀錄")).toBeVisible();
+
+  await page.goto("/portfolio");
+  // 之後還會有新的除息，所以只核對最早的一筆
+  const pending = page.getByRole("table", { name: "待確認股利" });
+  const row = pending.getByRole("row", { name: /台積電/ }).last();
+  const cells = row.getByRole("cell");
+  await expect(cells.nth(1)).toHaveText("1,000");
+  const perShare = number(await cells.nth(2).textContent());
+  const cash = Math.floor(perShare * 1000 + 1e-6).toLocaleString("en-US");
+  await expect(cells.nth(4)).toHaveText(cash);
+  await row.getByRole("button", { name: /^入帳/ }).click();
+  await expect(page.getByText("已入帳 台積電 的股利")).toBeVisible();
+  await expect(page.getByLabel("持倉總覽")).toContainText(`現金股利${cash}`);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBe(0);
+
+  await page.reload();
+  await page.getByRole("button", { name: /^刪除 .* 台積電 股利$/ }).click();
+  await dialog.getByRole("button", { name: "刪除" }).click();
+  await expect(page.getByText("還沒有股利紀錄")).toBeVisible();
+  await expect(pending.getByRole("row", { name: /台積電/ }).first()).toBeVisible();
+});

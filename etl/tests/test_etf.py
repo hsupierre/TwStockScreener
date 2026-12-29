@@ -117,6 +117,16 @@ def test_one_market_failing_still_updates_the_other(monkeypatch):
     assert len(written(db, "etfs")) == 200
 
 
+def test_etf_ex_dividends_are_stored(monkeypatch):
+    ex = [{"code": "00001", "trade_date": DAY, "kind": "息", "reference_price": 9.5, "cash_dividend": 0.5}]
+    monkeypatch.setattr(jobs, "ETF_SOURCES", {"twse": lambda f: etf_rows("twse", 200)})
+    monkeypatch.setattr(jobs, "EX_RIGHTS", {"twse": lambda f, s, e, accept: ex})
+    db = FakeDb({})
+    jobs.run_etfs(make_ctx(db))
+    assert written(db, "ex_rights") == ex
+    assert next(r for r in written(db, "etfs") if r["code"] == "00001")["change"] == 0.5
+
+
 def test_too_few_rows_are_not_written(monkeypatch):
     monkeypatch.setattr(jobs, "ETF_SOURCES", {"twse": lambda f: etf_rows("twse", 3)})
     db = FakeDb({})

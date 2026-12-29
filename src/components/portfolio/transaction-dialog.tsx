@@ -206,7 +206,7 @@ function TransactionForm({
             aria-describedby="tx-shares-hint"
           />
         </Field>
-        <Field id="tx-price" label="成交價" hint={side === "buy" ? "配股請填 0" : undefined}>
+        <Field id="tx-price" label="成交價" hint={side === "buy" ? "股票分割增加的股數請填 0" : undefined}>
           <Input
             id="tx-price"
             inputMode="decimal"

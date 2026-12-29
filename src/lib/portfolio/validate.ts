@@ -1,9 +1,10 @@
 import { buildLedger } from "./compute";
-import type { FeeSettings, Transaction, TransactionInput } from "./types";
+import type { Dividend, DividendInput, FeeSettings, Transaction, TransactionInput } from "./types";
 
 export const NOTE_MAX = 100;
 const MAX_SHARES = 100_000_000;
 const MAX_PRICE = 1_000_000;
+const MAX_CASH = 2_000_000_000;
 
 /** 與資料庫的 check 相同；有問題時回傳給使用者看的訊息。 */
 export function validateTransaction(t: TransactionInput, today: string): string | null {
@@ -19,9 +20,23 @@ export function validateTransaction(t: TransactionInput, today: string): string 
   return null;
 }
 
+export function validateDividend(d: DividendInput, today: string): string | null {
+  if (!d.code) return "請選擇股票";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.ex_date) || d.ex_date < "1990-01-01") return "請輸入除權息日";
+  if (d.ex_date > today) return "除權息日不能是未來";
+  if (!Number.isInteger(d.cash) || d.cash < 0 || d.cash > MAX_CASH) return "現金股利請輸入 0 以上的整數";
+  if (!Number.isInteger(d.stock_shares) || d.stock_shares < 0 || d.stock_shares > MAX_SHARES)
+    return "配股請輸入 0 以上的整數";
+  if (d.note.length > NOTE_MAX) return `備註最多 ${NOTE_MAX} 個字`;
+  return null;
+}
+
 /** 變更後的紀錄若有賣出超過持有股數，回傳訊息（修改、刪除舊的買進也可能造成）。 */
-export function oversellMessage(transactions: readonly Transaction[]): string | null {
-  const { oversell: o } = buildLedger(transactions);
+export function oversellMessage(
+  transactions: readonly Transaction[],
+  dividends: readonly Dividend[] = [],
+): string | null {
+  const { oversell: o } = buildLedger(transactions, dividends);
   if (!o) return null;
   const n = (v: number) => v.toLocaleString("zh-TW");
   return `${o.code} 在 ${o.trade_date} 只持有 ${n(o.held)} 股，不能賣出 ${n(o.shares)} 股`;

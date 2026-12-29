@@ -1,13 +1,10 @@
 "use client";
 
 import { Pencil, Plus, Settings, Trash2, Wallet } from "lucide-react";
-import type { Route } from "next";
-import Link from "next/link";
-import { type ReactNode, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { MemberGate } from "@/components/member/member-gate";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { EMPTY, formatNumber, formatPercent } from "@/lib/format";
 import {
+  deleteDividend,
   deleteTransaction,
   type PortfolioData,
   reloadPortfolio,
@@ -27,19 +25,17 @@ import {
   usePortfolio,
 } from "@/lib/member/portfolio";
 import { type Holding, type PortfolioSummary, sortTransactions, summarize } from "@/lib/portfolio/compute";
-import type { Quote, Security, Transaction } from "@/lib/portfolio/types";
+import { suggestDividends } from "@/lib/portfolio/dividends";
+import type { Dividend, Quote, Security, Transaction } from "@/lib/portfolio/types";
 import { cn } from "@/lib/utils";
 
+import { DividendsSection } from "./dividends-section";
+import { SecurityCell, scroller, signed, TableSection, td, th, trend } from "./parts";
 import { SettingsDialog } from "./settings-dialog";
 import { TransactionDialog } from "./transaction-dialog";
 
 const PAGE = 50;
-
-/** 損益金額：四捨五入到元；台股慣例紅漲綠跌。 */
-const signed = (v: number | null) =>
-  v === null ? EMPTY : `${Math.round(v) > 0 ? "+" : ""}${formatNumber(Math.round(v) || 0, 0)}`;
-const trend = (v: number | null) =>
-  v === null || Math.round(v) === 0 ? "" : v > 0 ? "text-up" : "text-down";
+const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" });
 
 type Editing = { transaction: Transaction | null; security: Security | null };
 
@@ -53,8 +49,16 @@ export function PortfolioView() {
 }
 
 function PortfolioContent({ data }: { data: PortfolioData }) {
-  const { transactions, quotes, settings } = data;
-  const summary = useMemo(() => summarize(transactions, quotes, settings), [transactions, quotes, settings]);
+  const { transactions, quotes, settings, dividends, exEvents } = data;
+  const summary = useMemo(
+    () => summarize(transactions, quotes, settings, dividends),
+    [transactions, quotes, settings, dividends],
+  );
+  const suggestions = useMemo(
+    () => suggestDividends(transactions, dividends, exEvents, today()),
+    [transactions, dividends, exEvents],
+  );
+  const [removingDividend, setRemovingDividend] = useState<Dividend | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<Transaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -102,7 +106,14 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
         <>
           <SummaryCards summary={summary} />
           <Notices summary={summary} />
-          <Holdings holdings={summary.holdings} priceDate={summary.priceDate} onTrade={add} />
+          <DividendsSection
+            data={data}
+            suggestions={suggestions}
+            heldByDividend={summary.heldByDividend}
+            onDelete={setRemovingDividend}
+          >
+            <Holdings holdings={summary.holdings} priceDate={summary.priceDate} onTrade={add} />
+          </DividendsSection>
           <Transactions
             transactions={transactions}
             quotes={quotes}
@@ -117,9 +128,20 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
       {settingsOpen && <SettingsDialog settings={settings} onClose={() => setSettingsOpen(false)} />}
       {removing && (
         <DeleteDialog
-          transaction={removing}
-          name={quotes[removing.code]?.name ?? removing.code}
+          title="刪除交易"
+          description={`確定要刪除 ${removing.trade_date} ${removing.side === "buy" ? "買進" : "賣出"} ${quotes[removing.code]?.name ?? removing.code} ${formatNumber(removing.shares, 0)} 股嗎？均價與損益會重新計算，刪除後無法復原。`}
+          remove={() => deleteTransaction(removing.id)}
+          done="已刪除交易"
           onClose={() => setRemoving(null)}
+        />
+      )}
+      {removingDividend && (
+        <DeleteDialog
+          title="刪除股利"
+          description={`確定要刪除 ${quotes[removingDividend.code]?.name ?? removingDividend.code} ${removingDividend.ex_date} 的股利嗎？如果是系統試算的股利，會重新出現在「待確認股利」。`}
+          remove={() => deleteDividend(removingDividend.id)}
+          done="已刪除股利"
+          onClose={() => setRemovingDividend(null)}
         />
       )}
     </div>
@@ -147,9 +169,16 @@ function SummaryCards({ summary: s }: { summary: PortfolioSummary }) {
       tone: trend(s.dayChange),
     },
     { label: "已實現損益", value: signed(s.realized), note: "累計，已扣手續費與稅", tone: trend(s.realized) },
+    { label: "現金股利", value: formatNumber(s.dividends, 0), note: "累計已入帳", tone: "" },
+    {
+      label: "含息總損益",
+      value: signed(s.totalProfit),
+      note: "未實現＋已實現＋股利",
+      tone: trend(s.totalProfit),
+    },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="持倉總覽">
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="持倉總覽">
       {cards.map((c) => (
         <div key={c.label} className="flex min-w-0 flex-col gap-1 rounded-md border p-3 sm:p-4">
           <dt className="text-sm text-muted-foreground">{c.label}</dt>
@@ -171,64 +200,9 @@ function Notices({ summary: s }: { summary: PortfolioSummary }) {
       )}
       {s.unpriced > 0 && <p>{s.unpriced} 檔沒有收盤價（例如已下市），未計入市值與未實現損益。</p>}
       <p>
-        未實現損益已扣除預估的賣出手續費與證交稅；現金股利尚未計入，持有期間除息的股票損益會偏低。配股請新增一筆
-        0 元的買進。數字僅供參考，請以券商對帳單為準。
+        未實現損益已扣除預估的賣出手續費與證交稅，不含股利；含息報酬率會加上目前持股已入帳的現金股利，部分賣出後依比例計算。配股入帳後會增加股數、降低均價。數字僅供參考，請以券商對帳單為準。
       </p>
     </div>
-  );
-}
-
-// relative：讓 sr-only（絕對定位）留在捲動範圍內，否則手機版整頁會被撐寬
-const scroller = "relative overflow-x-auto rounded-md border";
-const th = "border-b px-3 py-2 font-medium whitespace-nowrap";
-const td = "border-b px-3 py-2 whitespace-nowrap";
-
-function TableSection({
-  id,
-  title,
-  extra,
-  children,
-}: {
-  id: string;
-  title: string;
-  extra?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 id={id} className="text-lg font-semibold">
-          {title}
-        </h2>
-        {extra}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function SecurityCell({ code, name, etf }: { code: string; name: string; etf: boolean }) {
-  const label = (
-    <>
-      <span className="font-mono text-xs text-muted-foreground">{code}</span>
-      <span className="ml-2 font-medium">{name}</span>
-    </>
-  );
-  // ETF 沒有個股頁
-  if (etf) {
-    return (
-      <>
-        {label}
-        <Badge variant="secondary" className="ml-2">
-          ETF
-        </Badge>
-      </>
-    );
-  }
-  return (
-    <Link href={`/stocks/${code}` as Route} className="hover:underline" prefetch={false}>
-      {label}
-    </Link>
   );
 }
 
@@ -260,11 +234,13 @@ function Holdings({
                 <th scope="col" className={cn(th, "sticky left-0 bg-muted text-left")}>
                   股票
                 </th>
-                {["股數", "均價", "現價", "市值", "未實現損益", "報酬率", "占比"].map((h) => (
-                  <th key={h} scope="col" className={th}>
-                    {h}
-                  </th>
-                ))}
+                {["股數", "均價", "現價", "市值", "未實現損益", "報酬率", "股利", "含息報酬率", "占比"].map(
+                  (h) => (
+                    <th key={h} scope="col" className={th}>
+                      {h}
+                    </th>
+                  ),
+                )}
                 <th scope="col" className={th}>
                   <span className="sr-only">操作</span>
                 </th>
@@ -288,6 +264,10 @@ function Holdings({
                   <td className={cn(td, "font-medium", trend(h.unrealized))}>{signed(h.unrealized)}</td>
                   <td className={cn(td, trend(h.unrealized))}>
                     {formatPercent(h.returnPct, 2, { signed: true })}
+                  </td>
+                  <td className={td}>{formatNumber(h.dividends, 0)}</td>
+                  <td className={cn(td, trend(h.unrealized === null ? null : h.unrealized + h.dividends))}>
+                    {formatPercent(h.totalReturnPct, 2, { signed: true })}
                   </td>
                   <td className={td}>{formatPercent(h.weight, 1)}</td>
                   <td className={td}>
@@ -415,35 +395,37 @@ function Transactions({
 }
 
 function DeleteDialog({
-  transaction: t,
-  name,
+  title,
+  description,
+  remove,
+  done,
   onClose,
 }: {
-  transaction: Transaction;
-  name: string;
+  title: string;
+  description: string;
+  remove: () => ReturnType<typeof deleteTransaction>;
+  /** 成功後的訊息 */
+  done: string;
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   async function confirm() {
     setBusy(true);
-    const result = await deleteTransaction(t.id);
+    const result = await remove();
     setBusy(false);
     if (!result.ok) {
       toast.error(result.message);
       return;
     }
-    toast.success("已刪除交易");
+    toast.success(done);
     onClose();
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>刪除交易</DialogTitle>
-          <DialogDescription>
-            確定要刪除 {t.trade_date} {t.side === "buy" ? "買進" : "賣出"} {name} {formatNumber(t.shares, 0)}{" "}
-            股嗎？均價與損益會重新計算，刪除後無法復原。
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>

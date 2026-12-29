@@ -45,7 +45,7 @@ describe("buildLedger（移動平均法）", () => {
       tx("buy", "2026-01-02", 1000, 100, { fee: 142 }),
       tx("buy", "2026-02-02", 1000, 120, { fee: 171 }),
     ]);
-    expect(p).toEqual({ shares: 2000, cost: 220_313, realized: 0 });
+    expect(p).toMatchObject({ shares: 2000, cost: 220_313, realized: 0 });
   });
 
   it("部分賣出：均價不變，損益扣除手續費與稅", () => {
@@ -56,7 +56,7 @@ describe("buildLedger（移動平均法）", () => {
     ];
     const { positions, realizedById } = buildLedger(list);
     // 均價 110；65,000 − 92 − 195 − 55,000 = 9,713
-    expect(positions.get("2330")).toEqual({ shares: 1500, cost: 165_000, realized: 9_713 });
+    expect(positions.get("2330")).toMatchObject({ shares: 1500, cost: 165_000, realized: 9_713 });
     expect(realizedById.get(list[2]!.id)).toBe(9_713);
   });
 

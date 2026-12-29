@@ -34,6 +34,8 @@ export const fake = {
       saved_screens: [],
       portfolio_transactions: [],
       portfolio_settings: [],
+      portfolio_dividends: [],
+      ex_rights: [],
     };
     this.nextError = null;
     this.listeners = [];
@@ -50,11 +52,17 @@ export const fake = {
 };
 
 /** 登入就能讀的資料表（沒有 user_id），對應 migration 裡只開放給 authenticated 的 view。 */
-const MEMBER_READABLE = new Set(["daily_prices", "security_quotes"]);
+const MEMBER_READABLE = new Set(["daily_prices", "security_quotes", "ex_rights"]);
+
+/** 同一個會員不能重複的欄位組合 */
+const UNIQUE: Record<string, string[]> = {
+  watchlist_items: ["code"],
+  portfolio_dividends: ["code", "ex_date"],
+};
 
 class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
   private op: "select" | "insert" | "update" | "delete" = "select";
-  private payload: Row | null = null;
+  private payload: Row | Row[] | null = null;
   private filters: ((r: Row) => boolean)[] = [];
   private orders: { column: string; dir: 1 | -1 }[] = [];
   private window: [number, number] | null = null;
@@ -68,7 +76,7 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
     if (this.op !== "select") this.returning = true;
     return this;
   }
-  insert(row: Row) {
+  insert(row: Row | Row[]) {
     this.op = "insert";
     this.payload = row;
     return this;
@@ -89,6 +97,10 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
   }
   eq(column: string, value: unknown) {
     this.filters.push((r) => r[column] === value);
+    return this;
+  }
+  gte(column: string, value: string) {
+    this.filters.push((r) => String(r[column]) >= value);
     return this;
   }
   in(column: string, values: readonly unknown[]) {
@@ -139,19 +151,17 @@ class Query implements PromiseLike<{ data: unknown; error: FakeError | null }> {
     if (existing) {
       result = [Object.assign(existing, this.payload)];
     } else if (this.op === "insert") {
-      fake.seq += 1;
-      const row: Row = {
-        id: `id-${fake.seq}`,
-        user_id: userId,
-        created_at: new Date(Date.UTC(2026, 9, 25, 0, 0, fake.seq)).toISOString(),
-        updated_at: new Date(Date.UTC(2026, 9, 25, 0, 0, fake.seq)).toISOString(),
-        ...this.payload,
-      };
-      if (this.table === "watchlist_items" && rows.some((r) => r.user_id === userId && r.code === row.code)) {
+      result = [this.payload ?? {}].flat().map((payload) => {
+        fake.seq += 1;
+        const at = new Date(Date.UTC(2026, 9, 25, 0, 0, fake.seq)).toISOString();
+        return { id: `id-${fake.seq}`, user_id: userId, created_at: at, updated_at: at, ...payload };
+      });
+      const unique = UNIQUE[this.table];
+      const duplicated = (row: Row) => rows.some((r) => own(r) && unique!.every((c) => r[c] === row[c]));
+      if (unique && result.some(duplicated)) {
         return { data: null, error: { message: "duplicate key", code: "23505" } };
       }
-      rows.push(row);
-      result = [row];
+      rows.push(...result);
     } else if (this.op === "update") {
       result = rows.filter(match);
       for (const r of result) Object.assign(r, this.payload);

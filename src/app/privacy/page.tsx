@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "2026 年 12 月 28 日";
+const UPDATED = "2026 年 12 月 29 日";
 
 export default function PrivacyPage() {
   return (
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
         <li>Google 帳號提供的 Email、名稱與頭像網址（本站不會取得你的 Google 密碼）。</li>
         <li>你加入的自選股代號、儲存的選股策略（名稱與篩選條件）。</li>
         <li>
-          你在「我的持倉」自行輸入的交易紀錄（股票、日期、股數、價格、費用、備註）與手續費設定。本站不會連線到你的券商，也不需要證券帳號。
+          你在「我的持倉」自行輸入的交易紀錄（股票、日期、股數、價格、費用、備註）、股利紀錄與手續費設定。本站不會連線到你的券商，也不需要證券帳號。
         </li>
         <li>登入狀態的 cookie，用來維持登入；「網站外觀」設定只存在你的瀏覽器中。</li>
       </ul>
@@ -45,7 +45,7 @@ export default function PrivacyPage() {
       <h2>使用目的</h2>
       <ul>
         <li>辨識你的身分，讓你在不同裝置上看到同一份自選股、策略與持倉。</li>
-        <li>計算你的持股均價與損益，只顯示給你自己看。</li>
+        <li>計算你的持股均價、損益與股利，只顯示給你自己看。</li>
         <li>本站不會出售、出租你的資料，也不會用於廣告。</li>
       </ul>
 
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
         <Link href="/account" className="underline underline-offset-2">
           帳號設定
         </Link>
-        即可刪除帳號，自選股、策略與交易紀錄會一併永久刪除。你也可以隨時在 Google
+        即可刪除帳號，自選股、策略、交易與股利紀錄會一併永久刪除。你也可以隨時在 Google
         帳號的「第三方應用程式」中移除本站的存取權。
       </p>
 

@@ -253,6 +253,7 @@ export type Database = {
           kind: string
           prev_close: number | null
           reference_price: number
+          stock_per_1000: number | null
           trade_date: string
           updated_at: string
           value: number | null
@@ -264,6 +265,7 @@ export type Database = {
           kind: string
           prev_close?: number | null
           reference_price: number
+          stock_per_1000?: number | null
           trade_date: string
           updated_at?: string
           value?: number | null
@@ -274,19 +276,12 @@ export type Database = {
           kind?: string
           prev_close?: number | null
           reference_price?: number
+          stock_per_1000?: number | null
           trade_date?: string
           updated_at?: string
           value?: number | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "ex_rights_code_fkey"
-            columns: ["code"]
-            isOneToOne: false
-            referencedRelation: "companies"
-            referencedColumns: ["code"]
-          },
-        ]
+        Relationships: []
       }
       financials_quarterly: {
         Row: {
@@ -413,6 +408,46 @@ export type Database = {
             referencedColumns: ["code"]
           },
         ]
+      }
+      portfolio_dividends: {
+        Row: {
+          cash: number
+          code: string
+          created_at: string
+          ex_date: string
+          id: string
+          note: string
+          shares: number
+          stock_shares: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cash?: number
+          code: string
+          created_at?: string
+          ex_date: string
+          id?: string
+          note?: string
+          shares?: number
+          stock_shares?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          cash?: number
+          code?: string
+          created_at?: string
+          ex_date?: string
+          id?: string
+          note?: string
+          shares?: number
+          stock_shares?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       portfolio_settings: {
         Row: {

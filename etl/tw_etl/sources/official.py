@@ -301,21 +301,25 @@ def _ex_row(
     reference: Any,
     value: Any,
     cash: Any = None,
+    stock: Any = None,
 ):
     code = str(code or "").strip()
     ref = positive_or_none(reference)
     kind = EX_KINDS.get(str(kind or "").strip())
     if not accept(code) or day is None or kind is None or ref is None:
         return None
-    return {
+    row = {
         "code": code,
         "trade_date": day,
         "kind": kind,
         "prev_close": positive_or_none(prev_close),
         "reference_price": ref,
         "value": to_float(value),
-        "cash_dividend": to_float(cash),
     }
+    # 證交所的「權」「權息」沒有分開列出：不放這兩個欄位，upsert 才不會蓋掉已補上的明細
+    if (c := to_float(cash)) is not None and (s := to_float(stock)) is not None:
+        row |= {"cash_dividend": c, "stock_per_1000": s}
+    return row
 
 
 def parse_twse_ex_rights(data: dict[str, Any], accept: Callable[[str], bool] = is_common_stock) -> list[dict[str, Any]]:
@@ -325,19 +329,58 @@ def parse_twse_ex_rights(data: dict[str, Any], accept: Callable[[str], bool] = i
     if stat.upper() != "OK":
         raise ValueError(f"證交所除權息表異常：stat={stat!r}")
     idx = _index(data["fields"])
-    rows = (
-        _ex_row(
+    rows = []
+    for r in data.get("data") or []:
+        kind, value = _get(r, idx, "權/息"), _get(r, idx, "權值+息值")
+        cash_only = str(kind or "").strip() == "息"
+        row = _ex_row(
             accept,
             _get(r, idx, "股票代號"),
             roc_date(_get(r, idx, "資料日期")),
-            _get(r, idx, "權/息"),
+            kind,
             _get(r, idx, "除權息前收盤價"),
             _get(r, idx, "除權息參考價"),
-            _get(r, idx, "權值+息值"),
+            value,
+            value if cash_only else None,
+            0 if cash_only else None,
         )
-        for r in data.get("data") or []
-    )
-    return [r for r in rows if r]
+        if row:
+            rows.append(row)
+    return rows
+
+
+def parse_twse_ex_detail(data: dict[str, Any], prev_close: float | None, value: float | None) -> tuple[float, float]:
+    """單一股票的除權息明細 → （每股現金股利, 每千股無償配股數）。
+
+    明細的配股數只到小數一位（例如實際 34.9693 股寫成 35 股），沒有現金增資時改由參考價反推：
+    參考價 =（前收盤 − 現金）÷（1 + 配股率），權值＋息值 = 前收盤 − 參考價。
+    """
+    rows = data.get("data") or []
+    if not rows:
+        raise ValueError(f"證交所除權息明細沒有資料：stat={data.get('stat')!r}")
+    idx = _index(data["fields"])
+
+    def number(prefix: str) -> float:
+        key = next((k for k in idx if prefix in k), None)
+        text = str(rows[0][idx[key]]) if key else ""
+        m = re.search(r"[\d,]+(?:\.\d+)?", text)
+        return float(m.group().replace(",", "")) if m else 0.0
+
+    cash, stock = number("現金股利"), number("無償配股")
+    paid = number("現金增資") or number("按股東持股比例每千股認購")
+    if stock and not paid and prev_close and value and prev_close > value:
+        exact = ((prev_close - cash) / (prev_close - value) - 1) * 1000
+        if abs(exact - stock) <= 0.1:
+            stock = round(exact, 3)
+    return cash, stock
+
+
+def fetch_twse_ex_detail(
+    f: Fetcher, code: str, day: date, prev_close: float | None, value: float | None
+) -> tuple[float, float]:
+    params = {"STK_NO": code, "T1": day.strftime("%Y%m%d"), "response": "json"}
+    data = f.get_json("https://www.twse.com.tw/rwd/zh/exRight/TWT49UDetail", params=params)
+    return parse_twse_ex_detail(data, prev_close, value)
 
 
 def parse_tpex_ex_rights(data: dict[str, Any], accept: Callable[[str], bool] = is_common_stock) -> list[dict[str, Any]]:
@@ -354,7 +397,8 @@ def parse_tpex_ex_rights(data: dict[str, Any], accept: Callable[[str], bool] = i
             _get(r, idx, "除權息前收盤價"),
             _get(r, idx, "除權息參考價"),
             _get(r, idx, "權值+息值"),
-            _get(r, idx, "息值"),
+            _get(r, idx, "現金股利"),
+            _get(r, idx, "每仟股無償配股"),
         )
         for r in tables[0].get("data") or []
     )
