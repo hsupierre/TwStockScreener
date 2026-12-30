@@ -13,6 +13,21 @@ test.describe("首頁", () => {
     await expect(page.getByRole("contentinfo")).toContainText("不構成任何投資建議");
   });
 
+  test("大盤指數：顯示收盤、漲跌與日期，移到走勢圖上顯示當天數值", async ({ page }) => {
+    await page.goto("/");
+    const section = page.getByRole("region", { name: "大盤指數" });
+    for (const name of ["加權指數", "櫃買指數"]) {
+      const card = section.getByRole("article", { name });
+      await expect(card).toContainText(/[\d,]+\.\d{2}/);
+      await expect(card).toContainText(/成交 [\d,.]+ [億兆]/);
+      await expect(card).toContainText("近 3 個月");
+      await card.getByRole("img").hover();
+      await expect(card).toContainText(/\d{4}-\d{2}-\d{2}/);
+      await expect(card).not.toContainText("近 3 個月");
+    }
+    await expect(section).toContainText(/\d{4}-\d{2}-\d{2} 收盤/);
+  });
+
   test("不存在的頁面回傳 404", async ({ page }) => {
     const res = await page.goto("/this-page-does-not-exist");
     expect(res?.status()).toBe(404);

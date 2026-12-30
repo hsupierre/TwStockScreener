@@ -3,8 +3,10 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 
 import { BetaDialog, type BetaLinks } from "@/components/home/beta-dialog";
+import { MarketIndices } from "@/components/home/market-indices";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { getMarketIndices } from "@/lib/data/market-index";
 import { getSnapshot } from "@/lib/data/snapshot";
 import { industryHref } from "@/lib/industries";
 import { RANKINGS } from "@/lib/rankings";
@@ -39,22 +41,25 @@ const OTHER_WORKS: Work[] = [
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default async function HomePage() {
-  const { industries } = await getSnapshot();
+  const [{ industries }, indices] = await Promise.all([getSnapshot(), getMarketIndices()]);
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:py-20">
-      <section className="max-w-2xl">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">用基本面找出值得研究的台股</h1>
-        <p className="mt-4 text-lg text-muted-foreground">
-          涵蓋上市、上櫃約 1,900 檔股票，可依本益比、殖利率、ROE、營收成長、負債比等條件自由組合；
-          每日收盤後更新估值，月營收與季報公告後同步更新。
-        </p>
-        <Button asChild size="lg" className="mt-8">
-          <Link href="/screener">
-            開始選股
-            <ArrowRight aria-hidden />
-          </Link>
-        </Button>
-      </section>
+      <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <section className="max-w-2xl">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-5xl">用基本面找出值得研究的台股</h1>
+          <p className="mt-4 text-lg text-muted-foreground">
+            涵蓋上市、上櫃約 1,900 檔股票，可依本益比、殖利率、ROE、營收成長、負債比等條件自由組合；
+            每日收盤後更新估值，月營收與季報公告後同步更新。
+          </p>
+          <Button asChild size="lg" className="mt-8">
+            <Link href="/screener">
+              開始選股
+              <ArrowRight aria-hidden />
+            </Link>
+          </Button>
+        </section>
+        <MarketIndices indices={indices} />
+      </div>
 
       <section aria-labelledby="presets-heading" className="mt-16">
         <h2 id="presets-heading" className="text-xl font-semibold">

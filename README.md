@@ -284,6 +284,12 @@ curl -H "Authorization: Bearer <CRON_SECRET>" https://tw-stock-screener-fawn.ver
 
 > 如果 Supabase 真的被暫停了，到 Supabase 後台按 Restore 即可。暫停期間不收費，資料也會保留。這裡刻意不用 Management API 自動恢復，因為那需要權限涵蓋整個帳號的權杖。
 
+## 首頁大盤指數
+
+- 加權指數（證交所 `FMTQIK`）與櫃買指數（櫃買中心 `tradingIndex`）的收盤、漲跌、市場成交金額，以及近 3 個月走勢。是收盤資料，不是盤中即時指數，也都不含股利。
+- daily 工作一併更新最近 10 天，失敗時保留前一次的資料。回補歷史：`python -m tw_etl index --months 12`，約 1 分鐘。
+- 走勢圖是輕量 SVG（`src/components/home/sparkline.tsx`），不載入圖表套件。線條用中性色，紅綠只代表當日漲跌。
+
 ## 個股頁（`/stocks/[code]`）
 
 - **靜態輸出**：`ensureStatic = 'navigation'`。build 時用 `generateStaticParams` 預先產生市值前 100 大；其他股票第一次被造訪時產生並存進快取，之後都是靜態頁。實測第一次約 0.7 秒，之後約 0.08 秒。
@@ -384,6 +390,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 | `daily_valuation` | 每日開高低收、成交量、本益比、殖利率、股價淨值比 | 只有登入會員能讀 |
 | `daily_prices`（view） | 日 K 線圖用，成交量已扣零股與鉅額，附除權息欄位 | 只有登入會員能讀 |
 | `ex_rights` | 個股與 ETF 的除權息（類別、前一日收盤、參考價、權息值、每股現金、每千股配股），2016 年起 | 只有登入會員能讀 |
+| `market_indices` | 加權指數與櫃買指數的每日收盤、漲跌點數、市場成交金額 | 公開唯讀 |
 | `monthly_revenue` | 月營收、月增率、年增率、累計 | 公開唯讀 |
 | `financials_quarterly` | 季報（損益與現金流為單季值、資產負債為期末值） | 公開唯讀 |
 | `dividends` | 股利分派 | 公開唯讀 |

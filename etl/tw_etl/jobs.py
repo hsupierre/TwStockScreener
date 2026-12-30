@@ -15,7 +15,7 @@ from .http import Fetcher, FetchError
 from .load.supabase import Supabase, in_filter
 from .parse import is_common_stock
 from .runs import Run, track_run
-from .sources import etf, finmind, mops, official, openapi, quotes
+from .sources import etf, finmind, indices, mops, official, openapi, quotes
 from .transform.financials import merge_statements, to_single_quarter
 from .transform.snapshot import (
     SanityError,
@@ -219,6 +219,10 @@ def run_daily(ctx: Context, *, snapshot: bool = True) -> None:
         run_etfs(ctx)
     except Exception:  # 失敗已記錄在 etl_runs；ETF 保留前一次的價格，不影響個股
         log.warning("ETF 行情更新失敗，持倉頁暫時顯示前一次的收盤價")
+    try:
+        run_indices(ctx, ctx.today - timedelta(days=INDEX_LOOKBACK_DAYS))
+    except Exception:  # 同上：首頁保留前一次的指數
+        log.warning("大盤指數更新失敗，首頁暫時顯示前一次的指數")
     if snapshot:
         run_snapshot(ctx)
 
@@ -254,6 +258,42 @@ def run_etfs(ctx: Context) -> None:
             run.details[market] = f"{len(rows)} 檔，除息 {fixed}"
             days.append(day)
         run.as_of = max(days).isoformat() if days else None
+        if problems:
+            raise SanityError("；".join(problems))
+
+
+# ── index：大盤指數（首頁用）────────────────────────────────
+
+INDEX_SOURCES: dict[str, Callable[[Fetcher, date], list[dict[str, Any]]]] = {
+    "twse": indices.fetch_twse_index,
+    "tpex": indices.fetch_tpex_index,
+}
+# 每天往回多抓幾天：月初也會重抓上個月，補上漏掉的日期
+INDEX_LOOKBACK_DAYS = 10
+
+
+def run_indices(ctx: Context, since: date) -> None:
+    """逐月更新 since 以來的指數；某個月失敗時其他月份仍會寫入，最後以失敗結束。"""
+    with track_run(ctx.db, "index", dry_run=ctx.dry_run) as run:
+        problems: list[str] = []
+        latest: list[date] = []
+        for market, fetch in INDEX_SOURCES.items():
+            rows: list[dict[str, Any]] = []
+            month = since.replace(day=1)
+            while month <= ctx.today:
+                try:
+                    rows.extend(fetch(ctx.fetcher, month))
+                except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
+                    problems.append(f"{market} {month:%Y-%m}：{e}")
+                month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
+            if not rows:
+                problems.append(f"{market}：沒有資料")
+                continue
+            run.rows_written += ctx.write("market_indices", rows, "market,trade_date")
+            day = max(r["trade_date"] for r in rows)
+            run.details[market] = f"{len(rows)} 天，最新 {day}"
+            latest.append(day)
+        run.as_of = max(latest).isoformat() if latest else None
         if problems:
             raise SanityError("；".join(problems))
 

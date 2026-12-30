@@ -28,6 +28,7 @@ const PUBLIC_TABLES = [
   "dividends",
   "screen_snapshot",
   "data_freshness",
+  "market_indices",
 ] as const;
 
 beforeAll(async () => {
@@ -59,6 +60,11 @@ describe("匿名使用者（anon key）", () => {
   it("不能新增資料", async () => {
     const { error } = await anon.from("companies").insert({ code: "ZZANON", name: "x", market: "twse" });
     expect(error?.code).toBe("42501"); // permission denied
+  });
+
+  it("不能寫入大盤指數", async () => {
+    const row = { market: "twse", trade_date: "1990-01-01", close: 1 };
+    expect((await anon.from("market_indices").insert(row)).error?.code).toBe("42501");
   });
 
   it("不能修改資料", async () => {

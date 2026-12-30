@@ -2,6 +2,7 @@
 
     python -m tw_etl daily                  # 公司、行情、估值 → 快照
     python -m tw_etl etf                    # 只更新 ETF 收盤價（daily 已包含）
+    python -m tw_etl index --months 12      # 回補大盤指數（daily 只更新最近的）
     python -m tw_etl ex-rights --from-year 2016       # 回補除權息歷史（個股與 ETF，股利提示用）
     python -m tw_etl monthly                # 最新月營收 → 快照
     python -m tw_etl quarterly [--years 2025 2026]
@@ -20,6 +21,7 @@ import argparse
 import logging
 import os
 import sys
+from datetime import timedelta
 
 from .config import Settings
 from .http import Fetcher
@@ -30,6 +32,7 @@ from .jobs import (
     run_dividends,
     run_etfs,
     run_ex_rights_history,
+    run_indices,
     run_monthly,
     run_quarterly,
     run_snapshot,
@@ -50,6 +53,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("daily", parents=[common])
     sub.add_parser("etf", parents=[common])
+    i = sub.add_parser("index", parents=[common])
+    i.add_argument("--months", type=int, default=1, help="往回抓幾個月")
     x = sub.add_parser("ex-rights", parents=[common])
     x.add_argument("--from-year", type=int, default=2016)
     sub.add_parser("monthly", parents=[common])
@@ -115,6 +120,8 @@ def _run(args: argparse.Namespace, settings: Settings, db: Supabase) -> int:
                 run_daily(ctx)
             case "etf":
                 run_etfs(ctx)
+            case "index":
+                run_indices(ctx, ctx.today - timedelta(days=round(args.months * 30.5)))
             case "ex-rights":
                 run_ex_rights_history(ctx, args.from_year)
             case "monthly":

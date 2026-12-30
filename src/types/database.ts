@@ -361,6 +361,31 @@ export type Database = {
           },
         ]
       }
+      market_indices: {
+        Row: {
+          change: number | null
+          close: number
+          market: string
+          trade_date: string
+          turnover: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          change?: number | null
+          close: number
+          market: string
+          trade_date: string
+          turnover?: number | null
+        }
+        Update: {
+          change?: number | null
+          close?: number
+          market?: string
+          trade_date?: string
+          turnover?: number | null
+        }
+        Relationships: []
+      }
       monthly_revenue: {
         Row: {
           code: string
