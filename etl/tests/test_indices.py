@@ -7,7 +7,7 @@ import pytest
 from tw_etl import jobs
 from tw_etl.http import FetchError
 from tw_etl.jobs import run_indices
-from tw_etl.sources.indices import parse_tpex_index, parse_twse_index
+from tw_etl.sources.indices import parse_tpex_index, parse_twse_index, parse_twse_return_index
 from tw_etl.transform.snapshot import SanityError
 
 from .test_daily_job import make_ctx, written
@@ -60,6 +60,52 @@ def test_renamed_column_fails():
     fields = ["日期", "成交股數", "成交金額(千元)", "成交筆數", "發行量加權股價指數", "漲跌點數"]
     with pytest.raises(ValueError, match="成交金額"):
         parse_twse_index({**TWSE, "fields": fields})
+
+
+def test_parse_return_index():
+    data = {
+        "stat": "OK",
+        "fields": ["日\u3000期", "發行量加權股價報酬指數"],
+        "data": [["115/12/29", "89,801.27"], ["115/12/30", "90,499.45"]],
+    }
+    assert parse_twse_return_index(data) == {date(2026, 12, 29): 89801.27, date(2026, 12, 30): 90499.45}
+    assert parse_twse_return_index({"stat": "很抱歉，沒有符合條件的資料!"}) == {}
+    with pytest.raises(ValueError, match="缺少欄位"):
+        parse_twse_return_index({**data, "fields": ["日期", "指數"]})
+
+
+@pytest.fixture(autouse=True)
+def no_return_index(monkeypatch):
+    monkeypatch.setattr(jobs, "RETURN_INDEX", lambda f, month: {})
+
+
+def test_return_index_is_merged_only_when_published(monkeypatch):
+    d1, d2 = date(2026, 10, 21), date(2026, 10, 22)
+    monkeypatch.setattr(
+        jobs, "INDEX_SOURCES", {m: (lambda f, month, m=m: [row(m, d1), row(m, d2)]) for m in ("twse", "tpex")}
+    )
+    monkeypatch.setattr(jobs, "RETURN_INDEX", lambda f, month: {d1: 90000.5})
+    db = FakeDb({})
+    run_indices(make_ctx(db), date(2026, 10, 13))
+    rows = written(db, "market_indices")
+    assert [(r["market"], r["trade_date"], r.get("return_close", "未提供")) for r in rows] == [
+        ("twse", d1, 90000.5),
+        ("twse", d2, "未提供"),
+        ("tpex", d1, "未提供"),
+        ("tpex", d2, "未提供"),
+    ]
+
+
+def test_return_index_failure_still_writes_prices(monkeypatch):
+    def broken(f, month):
+        raise FetchError("HTTP 503")
+
+    monkeypatch.setattr(jobs, "INDEX_SOURCES", {"twse": lambda f, month: [row("twse", date(2026, 10, 22))]})
+    monkeypatch.setattr(jobs, "RETURN_INDEX", broken)
+    db = FakeDb({})
+    with pytest.raises(SanityError, match="報酬指數 2026-10：HTTP 503"):
+        run_indices(make_ctx(db), date(2026, 10, 13))
+    assert len(written(db, "market_indices")) == 1
 
 
 def row(market: str, day: date):

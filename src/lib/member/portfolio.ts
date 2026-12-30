@@ -77,7 +77,7 @@ async function fetchAll<T>(
   }
 }
 
-function chunkCodes(codes: readonly string[]): string[][] {
+export function chunkCodes(codes: readonly string[]): string[][] {
   const unique = [...new Set(codes)];
   return Array.from({ length: Math.ceil(unique.length / CODES_PER_QUERY) }, (_, i) =>
     unique.slice(i * CODES_PER_QUERY, (i + 1) * CODES_PER_QUERY),

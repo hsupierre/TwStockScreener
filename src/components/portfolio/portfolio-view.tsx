@@ -32,6 +32,7 @@ import type { Dividend, Quote, Security, Transaction } from "@/lib/portfolio/typ
 import { cn } from "@/lib/utils";
 
 import { DividendsSection } from "./dividends-section";
+import { HistorySection } from "./history-section";
 import { ImportDialog } from "./import-dialog";
 import { SecurityCell, scroller, signed, TableSection, td, th, trend } from "./parts";
 import { SettingsDialog } from "./settings-dialog";
@@ -115,6 +116,7 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
         <>
           <SummaryCards summary={summary} />
           <Notices summary={summary} />
+          <HistorySection data={data} pending={suggestions.length} />
           <DividendsSection
             data={data}
             suggestions={suggestions}

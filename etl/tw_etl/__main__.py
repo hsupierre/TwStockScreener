@@ -72,6 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--revenue-months", type=int, default=36)
     b.add_argument("--dividend-years", type=int, default=10)
     b.add_argument("--price-days", type=int, default=45, help="回補最近幾個日曆天的收盤行情")
+    b.add_argument("--missing-only", action="store_true", help="略過已經有行情的日期（中斷後接著跑）")
     b.add_argument("--steps", nargs="+", choices=BACKFILL_STEPS, default=list(BACKFILL_STEPS))
     sub.add_parser("verify-margins", parents=[common])
     return p
@@ -146,6 +147,7 @@ def _run(args: argparse.Namespace, settings: Settings, db: Supabase) -> int:
                     dividend_years=args.dividend_years,
                     steps=set(args.steps),
                     price_days=args.price_days,
+                    missing_only=args.missing_only,
                 )
             case "verify-margins":
                 return verify_margins(ctx)

@@ -374,6 +374,11 @@ curl -H "Authorization: Bearer <CRON_SECRET>" https://tw-stock-screener-fawn.ver
     - 某檔股票賣超時，整檔不匯入並說明原因，其他股票照常匯入。
     - ETF 分割前就持有的，依 `etf_splits` 補上一筆 0 元買進；反分割只提醒。不支援融資融券、減資與面額變更。
     - 匯出的交易紀錄可以直接再匯入；不含股利紀錄。
+  - **資產走勢**（P7e，`src/lib/portfolio/history.ts`）：
+    - 每個交易日的持股總值與成本，以及和大盤比較的累積報酬率。在瀏覽器端計算，規則與持倉共用同一套帳本（`createLedger`）。
+    - 報酬率用時間加權：每天的倍數＝（收盤市值＋賣出所得＋股利）÷（前一天市值＋買進支出），逐日相乘，所以加碼或賣出不影響。已入帳的股利才會計入。
+    - 大盤用證交所的「發行量加權股價報酬指數」（`MFI94U`，含現金股利），存在 `market_indices.return_close`。
+    - 歷史收盤價由 `portfolio_closes()` 一次取得，是成交當時的價格，沒有還原分割。資料從 2025-12-26 開始，之後每天累積，最多保留 3 年。
   - 每人最多 2,000 筆交易。
   - 支援新台幣計價的 ETF（代號結尾 K、C 的外幣類別不收）。ETF 只存在 `etfs` 表，不會出現在選股器、產業頁、排行榜與 sitemap。
 - **帳號設定**（`/account`）：可以刪除帳號，自選股、策略和交易紀錄會一起刪除。另有 `/privacy` 隱私權政策頁。
@@ -453,7 +458,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 - [x] **P7c** 股利入帳與含息報酬
 - [x] **P8** ETF 專區，自選股支援 ETF
 - [x] **P7d** 交易紀錄 CSV 匯入匯出
-- [ ] **P7e** 資產走勢圖
+- [x] **P7e** 資產走勢圖，與大盤報酬指數比較
 
 ## 測試方法
 
@@ -600,3 +605,10 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 1. **單元測試**：`src/lib/csv.test.ts`（編碼、引號）、`src/lib/portfolio/csv.test.ts`（券商格式、民國年、匯出後再匯入）、`src/lib/portfolio/import-plan.test.ts`（重複、賣超、同一天順序、ETF 分割）、`src/components/portfolio/import-dialog.test.tsx`。
 2. **E2E**：`tests/e2e/portfolio.spec.ts`，匯入 Big5 檔案 → 補上 0050 的分割 → 匯出 → 再匯入時全部略過。
 3. **手動**：下載範本，填入幾筆交易後匯入，核對持股與均價。
+
+### P7e 資產走勢
+
+1. **單元測試**：`src/lib/portfolio/history.test.ts`（加碼、賣出、費用、除息、配股、ETF 分割、假日交易、下市）、`src/components/portfolio/history-section.test.tsx`；ETL 的 `tests/test_indices.py`（報酬指數）。
+2. **資料**：`python -m tw_etl backfill --steps prices --price-days 369 --missing-only` 回補個股收盤價（約 1 小時，可以中斷後重跑），`python -m tw_etl index --months 13` 回補報酬指數。
+3. **RLS**（`npm run test:db`）：未登入不能呼叫 `portfolio_closes()`。
+4. **E2E**：`tests/e2e/portfolio.spec.ts`，走勢圖最後一天的市值要和總市值相同。

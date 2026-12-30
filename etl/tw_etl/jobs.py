@@ -366,6 +366,8 @@ INDEX_SOURCES: dict[str, Callable[[Fetcher, date], list[dict[str, Any]]]] = {
     "twse": indices.fetch_twse_index,
     "tpex": indices.fetch_tpex_index,
 }
+# 含股利的加權報酬指數，資產走勢圖用來和大盤比較
+RETURN_INDEX: Callable[[Fetcher, date], dict[date, float]] = indices.fetch_twse_return_index
 # 每天往回多抓幾天：月初也會重抓上個月，補上漏掉的日期
 INDEX_LOOKBACK_DAYS = 10
 
@@ -377,16 +379,25 @@ def run_indices(ctx: Context, since: date) -> None:
         latest: list[date] = []
         for market, fetch in INDEX_SOURCES.items():
             rows: list[dict[str, Any]] = []
+            returns: dict[date, float] = {}
             month = since.replace(day=1)
             while month <= ctx.today:
                 try:
                     rows.extend(fetch(ctx.fetcher, month))
                 except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
                     problems.append(f"{market} {month:%Y-%m}：{e}")
+                if market == "twse":
+                    try:
+                        returns.update(RETURN_INDEX(ctx.fetcher, month))
+                    except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
+                        problems.append(f"報酬指數 {month:%Y-%m}：{e}")
                 month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
             if not rows:
                 problems.append(f"{market}：沒有資料")
                 continue
+            for r in rows:
+                if r["trade_date"] in returns:  # 還沒公布時不放這一欄，才不會蓋掉已有的值
+                    r["return_close"] = returns[r["trade_date"]]
             run.rows_written += ctx.write("market_indices", rows, "market,trade_date")
             day = max(r["trade_date"] for r in rows)
             run.details[market] = f"{len(rows)} 天，最新 {day}"
@@ -619,8 +630,15 @@ HISTORY_QUOTES: dict[str, Callable[..., quotes.Partial]] = {
 }
 
 
-def load_price_history(ctx: Context, run: Run, days: int) -> None:
-    """回補最近 days 個日曆天的收盤行情（只有行情，不含估值）；非交易日自動略過。"""
+# 用來判斷某一天的行情是否已經有了
+PRICE_PROBES = {"twse": "2330", "tpex": "6488"}
+
+
+def load_price_history(ctx: Context, run: Run, days: int, *, missing_only: bool = False) -> None:
+    """回補最近 days 個日曆天的收盤行情（只有行情，不含估值）；非交易日自動略過。
+
+    由新到舊，中斷時已補的日期是連續的；missing_only 會略過已經有行情的日期，可以接著跑。
+    """
     for host in ("www.twse.com.tw", "www.tpex.org.tw"):
         ctx.fetcher.set_min_interval(host, 2.0)  # 回補時放慢，對官網比較禮貌
     known = _known_codes(ctx)
@@ -631,13 +649,25 @@ def load_price_history(ctx: Context, run: Run, days: int) -> None:
     if ex_rows:
         run.rows_written += ctx.write("ex_rights", _only_known(ex_rows, known), "code,trade_date")
     run.details["ex_rights"] = {m: len(rows) for m, rows in ex_by_market.items()}
+    done = {
+        (market, r["trade_date"])
+        for market, code in (PRICE_PROBES.items() if missing_only else ())
+        for r in ctx.db.select_all(
+            "daily_valuation",
+            select="trade_date",
+            order="trade_date",
+            filters={"code": f"eq.{code}", "trade_date": f"gte.{start.isoformat()}", "close": "not.is.null"},
+        )
+    }
     trading_days: list[str] = []
-    for offset in range(days, 0, -1):
+    for offset in range(1, days + 1):
         day = ctx.today - timedelta(days=offset)
         if day.weekday() >= 5:
             continue
         rows: list[dict[str, Any]] = []
         for market in MARKETS:
+            if (market, day.isoformat()) in done:
+                continue
             part = quotes.safe(market, "quotes", "official", lambda m=market, d=day: HISTORY_QUOTES[m](ctx.fetcher, d))
             if part.error or len(part.rows) < quotes.MIN_ROWS[market]:
                 log.info("%s %s 略過（%s）", day, market, part.error or f"只有 {len(part.rows)} 筆")
@@ -654,7 +684,7 @@ def load_price_history(ctx: Context, run: Run, days: int) -> None:
             run.rows_written += ctx.write("daily_valuation", _only_known(rows, known), "code,trade_date")
             trading_days.append(day.isoformat())
     run.details["trading_days"] = len(trading_days)
-    run.as_of = trading_days[-1] if trading_days else None
+    run.as_of = max(trading_days, default=None)
 
 
 # ── backfill：一次性歷史回補 ─────────────────────────────
@@ -668,6 +698,7 @@ def run_backfill(
     dividend_years: int,
     steps: set[str],
     price_days: int = 45,
+    missing_only: bool = False,
 ) -> None:
     if "daily" in steps:
         run_daily(ctx, snapshot=False)
@@ -684,7 +715,7 @@ def run_backfill(
             load_revenue_history(ctx, run, sorted(months))
     if "prices" in steps:
         with track_run(ctx.db, "backfill-prices", dry_run=ctx.dry_run) as run:
-            load_price_history(ctx, run, price_days)
+            load_price_history(ctx, run, price_days, missing_only=missing_only)
     if "dividend" in steps:
         with track_run(ctx.db, "backfill-dividend", dry_run=ctx.dry_run) as run:
             load_dividends(ctx, run, list(range(ctx.today.year - dividend_years + 1, ctx.today.year + 1)))

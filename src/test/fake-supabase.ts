@@ -21,7 +21,7 @@ export const fake = {
   nextError: null as FakeError | null,
   listeners: [] as AuthCallback[],
   seq: 0,
-  rpc: vi.fn(async (_fn: string): Promise<{ data: null; error: FakeError | null }> => ({
+  rpc: vi.fn(async (_fn: string, _args?: unknown): Promise<{ data: unknown; error: FakeError | null }> => ({
     data: null,
     error: null,
   })),
@@ -52,7 +52,13 @@ export const fake = {
 };
 
 /** 登入就能讀的資料表（沒有 user_id），對應 migration 裡只開放給 authenticated 的 view。 */
-const MEMBER_READABLE = new Set(["daily_prices", "security_quotes", "ex_rights", "etf_splits"]);
+const MEMBER_READABLE = new Set([
+  "daily_prices",
+  "security_quotes",
+  "ex_rights",
+  "etf_splits",
+  "market_indices",
+]);
 
 /** 同一個會員不能重複的欄位組合 */
 const UNIQUE: Record<string, string[]> = {
@@ -218,6 +224,6 @@ export function createFakeSupabaseClient() {
       signInWithOAuth: (opts: unknown) => fake.signInWithOAuth(opts),
     },
     from: (table: string) => new Query(table),
-    rpc: (fn: string) => fake.rpc(fn),
+    rpc: (fn: string, args?: unknown) => fake.rpc(fn, args),
   };
 }

@@ -434,6 +434,7 @@ export type Database = {
           change: number | null
           close: number
           market: string
+          return_close: number | null
           trade_date: string
           turnover: number | null
         }
@@ -442,6 +443,7 @@ export type Database = {
           change?: number | null
           close: number
           market: string
+          return_close?: number | null
           trade_date: string
           turnover?: number | null
         }
@@ -449,6 +451,7 @@ export type Database = {
           change?: number | null
           close?: number
           market?: string
+          return_close?: number | null
           trade_date?: string
           turnover?: number | null
         }
@@ -838,6 +841,14 @@ export type Database = {
       delete_my_account: {
         Args: Record<PropertyKey, never>
         Returns: undefined
+      }
+      portfolio_closes: {
+        Args: { codes: string[]; since: string }
+        Returns: {
+          closes: number[]
+          code: string
+          dates: string[]
+        }[]
       }
     }
     Enums: {

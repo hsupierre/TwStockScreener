@@ -148,3 +148,38 @@ test("匯入 CSV（Big5）→ 補上 ETF 分割 → 匯出 → 再匯入時略�
   await expect(dialog.getByText(/3 筆和現有交易相同/)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "匯入 0 筆" })).toBeDisabled();
 });
+
+test("資產走勢：和大盤比較、切換期間與市值", async ({ page, member: _ }) => {
+  await page.goto("/portfolio");
+  await page.getByRole("button", { name: "匯入 CSV" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("textbox")
+    .fill("日期,代號,買賣,股數,成交價\n2025/01/02,0050,買,1000,190\n2026/09/01,2330,買,100,2300");
+  await dialog.getByRole("button", { name: "讀取貼上的內容" }).click();
+  await dialog.getByRole("button", { name: "匯入 3 筆" }).click();
+
+  const section = page.getByRole("region", { name: "資產走勢" });
+  const stats = section.getByLabel("期間報酬率");
+  await expect(stats).toContainText(/我的持倉[+-]?[\d.]+%大盤（含股利）[+-]?[\d.]+%差距[+-]?[\d.]+ 個百分點/);
+  const all = await stats.textContent();
+  await section.getByRole("button", { name: "3 個月" }).click();
+  await expect(stats).not.toHaveText(all!);
+  await expect(section.locator(".recharts-line-curve")).toHaveCount(2);
+
+  await section.getByRole("button", { name: "市值" }).click();
+  await expect(section.getByRole("img", { name: /^市值與成本走勢/ })).toBeVisible();
+  // 最後一天的市值要和上方的總市值相同
+  const chart = section.locator(".recharts-surface").last();
+  await chart.scrollIntoViewIfNeeded(); // 滑鼠只能移到可視範圍內
+  const box = (await chart.boundingBox())!;
+  // 圖表右邊距是 8px；手機上一天只有約 1px，要剛好對準最後一天
+  await page.mouse.move(box.x + box.width - 8, box.y + box.height / 2);
+  const total = number(await page.getByLabel("持倉總覽").locator("dd").first().textContent());
+  await expect(section.locator(".recharts-tooltip-wrapper")).toContainText(
+    `市值${total.toLocaleString("en-US")} 元`,
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+  ).toBe(0);
+});

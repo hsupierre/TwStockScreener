@@ -152,3 +152,9 @@ def test_load_price_history_skips_weekends_and_holidays(monkeypatch):
     ex_day = next(r for r in valuations if r["code"] == "1000" and r["trade_date"] == date(2026, 10, 7))
     assert ex_day["change"] == 0.5
     assert [r["code"] for t, rows in db.upserts if t == "ex_rights" for r in rows] == ["1000"]
+
+    # 只補缺的：已經有行情的日期不再查；由新到舊
+    requested.clear()
+    db.tables["daily_valuation"] = [{"trade_date": "2026-10-12"}, {"trade_date": "2026-10-07"}]
+    load_price_history(ctx, run, days=7, missing_only=True)
+    assert [d.day for m, d in requested if m == "twse"] == [9, 8, 6]

@@ -9,6 +9,8 @@ from ..http import Fetcher
 from ..parse import normalize_header, positive_or_none, roc_date, to_float, to_int
 from .official import TPEX_WEB, TWSE_WEB, _get, _index, _tpex_table
 
+RETURN_INDEX = "發行量加權股價報酬指數"
+
 
 def _rows(
     market: str, idx: dict[str, int], rows: list[list[Any]], close: str, change: str, money: str, unit: int
@@ -46,6 +48,29 @@ def parse_twse_index(data: dict[str, Any]) -> list[dict[str, Any]]:
 def parse_tpex_index(data: dict[str, Any]) -> list[dict[str, Any]]:
     _, idx, rows = _tpex_table(data)
     return _rows("tpex", idx, rows, "櫃買指數", "漲/跌", "金額（仟元）", 1000)
+
+
+def parse_twse_return_index(data: dict[str, Any]) -> dict[date, float]:
+    """發行量加權股價報酬指數（含現金股利）：日期 → 收盤。"""
+    stat = str(data.get("stat", ""))
+    if "沒有符合條件" in stat:
+        return {}
+    if stat.upper() != "OK":
+        raise ValueError(f"證交所回應異常：stat={stat!r}")
+    idx = _index(data["fields"])
+    if missing := [n for n in ("日期", RETURN_INDEX) if n not in idx]:
+        raise ValueError(f"報酬指數缺少欄位：{missing}")
+    out = {}
+    for r in data["data"]:
+        day, value = roc_date(_get(r, idx, "日期")), positive_or_none(_get(r, idx, RETURN_INDEX))
+        if day is not None and value is not None:
+            out[day] = value
+    return out
+
+
+def fetch_twse_return_index(f: Fetcher, month: date) -> dict[date, float]:
+    params = {"date": month.strftime("%Y%m01"), "response": "json"}
+    return parse_twse_return_index(f.get_json(f"{TWSE_WEB.replace('afterTrading', 'TAIEX')}/MFI94U", params=params))
 
 
 def fetch_twse_index(f: Fetcher, month: date) -> list[dict[str, Any]]:

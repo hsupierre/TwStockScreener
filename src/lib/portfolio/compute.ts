@@ -42,15 +42,13 @@ interface Ledger {
 /**
  * 依時間順序計算每一檔的持股、成本（移動平均法）、已實現損益與股利。
  * 股利在除權息日的交易之前計算；配股的成本是 0，所以均價會下降，現金股利不影響成本。
+ * 交易必須依 sortTransactions 的順序傳入。
  */
-export function buildLedger(
-  transactions: readonly Transaction[],
-  dividends: readonly Dividend[] = [],
-): Ledger {
+export function createLedger(dividends: readonly Dividend[]) {
   const positions = new Map<string, Position>();
   const realizedById = new Map<string, number>();
   const heldByDividend = new Map<string, number>();
-  let oversell: Oversell | null = null;
+  const ledger: Ledger = { positions, realizedById, heldByDividend, oversell: null };
   const positionOf = (code: string) => {
     const p = positions.get(code) ?? { shares: 0, cost: 0, realized: 0, dividends: 0, openDividends: 0 };
     positions.set(code, p);
@@ -59,6 +57,7 @@ export function buildLedger(
 
   const queue = [...dividends].sort((a, b) => (a.ex_date < b.ex_date ? -1 : a.ex_date > b.ex_date ? 1 : 0));
   let next = 0;
+  /** 計入這一天（含）以前的股利；null 代表全部 */
   const applyDividends = (until: string | null) => {
     for (; next < queue.length && (until === null || queue[next]!.ex_date <= until); next++) {
       const d = queue[next]!;
@@ -70,25 +69,26 @@ export function buildLedger(
     }
   };
 
-  for (const t of sortTransactions(transactions)) {
+  /** 計入一筆交易；賣超的不計入，回傳 false */
+  const trade = (t: Transaction): boolean => {
     applyDividends(t.trade_date);
     const p = positionOf(t.code);
     const amount = tradeAmount(t.price, t.shares);
     if (t.side === "buy") {
       p.shares += t.shares;
       p.cost += amount + t.fee;
-      continue;
+      return true;
     }
     if (t.shares > p.shares) {
       // 儲存前就會擋下；資料仍不一致時（例如兩個分頁同時修改）略過這筆，畫面會提示
-      oversell ??= {
+      ledger.oversell ??= {
         id: t.id,
         code: t.code,
         trade_date: t.trade_date,
         held: p.shares,
         shares: t.shares,
       };
-      continue;
+      return false;
     }
     // 全部賣出時直接用剩餘成本，避免除法誤差留下零頭
     const soldCost = t.shares === p.shares ? p.cost : (p.cost / p.shares) * t.shares;
@@ -98,9 +98,19 @@ export function buildLedger(
     p.cost -= soldCost;
     p.realized += profit;
     realizedById.set(t.id, profit);
-  }
+    return true;
+  };
+  return { ledger, trade, applyDividends };
+}
+
+export function buildLedger(
+  transactions: readonly Transaction[],
+  dividends: readonly Dividend[] = [],
+): Ledger {
+  const { ledger, trade, applyDividends } = createLedger(dividends);
+  for (const t of sortTransactions(transactions)) trade(t);
   applyDividends(null);
-  return { positions, realizedById, heldByDividend, oversell };
+  return ledger;
 }
 
 export interface Holding {
