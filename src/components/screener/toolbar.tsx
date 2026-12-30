@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { downloadCsv } from "@/lib/csv";
 import { csvFilename, toCsv } from "@/lib/screener/csv";
 import { DEFAULT_COLUMNS, METRIC_GROUPS, METRICS, type MetricKey } from "@/lib/screener/metrics";
 import { PRESETS, type Preset } from "@/lib/screener/presets";
@@ -102,17 +103,13 @@ export function ExportButton({
   rows: readonly ScreenerRow[];
   columns: readonly MetricKey[];
 }) {
-  function download() {
-    const blob = new Blob([toCsv(rows, columns)], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = csvFilename();
-    a.click();
-    URL.revokeObjectURL(url);
-  }
   return (
-    <Button variant="outline" size="sm" onClick={download} disabled={rows.length === 0}>
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => downloadCsv(csvFilename(), toCsv(rows, columns))}
+      disabled={rows.length === 0}
+    >
       <Download aria-hidden />
       匯出 CSV
     </Button>

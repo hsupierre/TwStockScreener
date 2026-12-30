@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Plus, Settings, Trash2, Wallet } from "lucide-react";
+import { Download, Pencil, Plus, Settings, Trash2, Upload, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { csvDate, downloadCsv } from "@/lib/csv";
 import { EMPTY, formatNumber, formatPercent } from "@/lib/format";
 import {
   deleteDividend,
@@ -25,11 +26,13 @@ import {
   usePortfolio,
 } from "@/lib/member/portfolio";
 import { type Holding, type PortfolioSummary, sortTransactions, summarize } from "@/lib/portfolio/compute";
+import { transactionsCsv } from "@/lib/portfolio/csv";
 import { suggestDividends } from "@/lib/portfolio/dividends";
 import type { Dividend, Quote, Security, Transaction } from "@/lib/portfolio/types";
 import { cn } from "@/lib/utils";
 
 import { DividendsSection } from "./dividends-section";
+import { ImportDialog } from "./import-dialog";
 import { SecurityCell, scroller, signed, TableSection, td, th, trend } from "./parts";
 import { SettingsDialog } from "./settings-dialog";
 import { TransactionDialog } from "./transaction-dialog";
@@ -62,6 +65,7 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<Transaction | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const add = (security: Security | null = null) => setEditing({ transaction: null, security });
   const edit = (t: Transaction) => {
@@ -81,7 +85,11 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
             ? `以 ${summary.priceDate} 收盤價計算，不是即時報價`
             : "以每日收盤價計算，不是即時報價"}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setImporting(true)}>
+            <Upload aria-hidden />
+            匯入 CSV
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
             <Settings aria-hidden />
             手續費設定
@@ -101,6 +109,7 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
             記錄買進和賣出，系統會自動計算均價與損益。支援上市櫃個股與 ETF。
           </p>
           <Button onClick={() => add()}>新增第一筆交易</Button>
+          <p className="text-sm text-muted-foreground">交易很多的話，可以用上方的「匯入 CSV」一次加入。</p>
         </div>
       ) : (
         <>
@@ -125,6 +134,7 @@ function PortfolioContent({ data }: { data: PortfolioData }) {
       )}
 
       {editing && <TransactionDialog {...editing} onClose={() => setEditing(null)} />}
+      {importing && <ImportDialog onClose={() => setImporting(false)} />}
       {settingsOpen && <SettingsDialog settings={settings} onClose={() => setSettingsOpen(false)} />}
       {removing && (
         <DeleteDialog
@@ -310,9 +320,24 @@ function Transactions({
       id="transactions"
       title="交易紀錄"
       extra={
-        <span className="text-sm text-muted-foreground">
-          {formatNumber(transactions.length, 0)}／{formatNumber(TRANSACTIONS_LIMIT, 0)} 筆
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-muted-foreground">
+            {formatNumber(transactions.length, 0)}／{formatNumber(TRANSACTIONS_LIMIT, 0)} 筆
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              downloadCsv(
+                `交易紀錄_${csvDate()}.csv`,
+                transactionsCsv(transactions, (c) => quotes[c]?.name),
+              )
+            }
+          >
+            <Download aria-hidden />
+            匯出 CSV
+          </Button>
+        </div>
       }
     >
       <div className={scroller}>

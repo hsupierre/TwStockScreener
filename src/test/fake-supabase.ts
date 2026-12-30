@@ -52,7 +52,7 @@ export const fake = {
 };
 
 /** 登入就能讀的資料表（沒有 user_id），對應 migration 裡只開放給 authenticated 的 view。 */
-const MEMBER_READABLE = new Set(["daily_prices", "security_quotes", "ex_rights"]);
+const MEMBER_READABLE = new Set(["daily_prices", "security_quotes", "ex_rights", "etf_splits"]);
 
 /** 同一個會員不能重複的欄位組合 */
 const UNIQUE: Record<string, string[]> = {

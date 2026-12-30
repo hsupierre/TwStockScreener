@@ -1,7 +1,9 @@
 "use client";
 
 import { sharesHeldBefore } from "@/lib/portfolio/dividends";
+import type { ParsedTrade, RowError } from "@/lib/portfolio/csv";
 import { DEFAULT_FEE_SETTINGS } from "@/lib/portfolio/fees";
+import { codeCandidates, type ImportContext, type Split } from "@/lib/portfolio/import-plan";
 import type {
   Dividend,
   DividendInput,
@@ -125,13 +127,16 @@ async function fetchSettings(): Promise<FeeSettings> {
   return row ? { fee_discount: row.fee_discount, min_fee: row.min_fee } : DEFAULT_FEE_SETTINGS;
 }
 
-async function fetchQuotes(codes: readonly string[]): Promise<Record<string, Quote>> {
+async function fetchQuotes(
+  values: readonly string[],
+  column: "code" | "name" = "code",
+): Promise<Record<string, Quote>> {
   const pages = await Promise.all(
-    chunkCodes(codes).map(async (chunk) => {
+    chunkCodes(values).map(async (chunk) => {
       const { data, error } = await db()
         .from("security_quotes")
         .select("code, name, kind, close, change, price_date")
-        .in("code", chunk);
+        .in(column, chunk);
       if (error) throw error;
       return data;
     }),
@@ -237,6 +242,72 @@ export async function saveTransaction(id: string | null, input: TransactionInput
   const saved = toTransaction(data);
   setTransactions((prev) => [...prev.filter((t) => t.id !== saved.id), saved]);
   await loadSecurity(saved.code);
+  return { ok: true, value: undefined };
+}
+
+async function fetchSplits(codes: readonly string[]): Promise<Split[]> {
+  const pages = await Promise.all(
+    chunkCodes(codes).map(async (chunk) => {
+      const { data, error } = await db()
+        .from("etf_splits")
+        .select("code, trade_date, ratio")
+        .in("code", chunk);
+      if (error) throw error;
+      return data;
+    }),
+  );
+  return pages.flat().map((s) => ({ code: s.code, date: s.trade_date, ratio: s.ratio }));
+}
+
+/** 查出檔案裡的股票與 ETF 分割，準備好規劃匯入需要的資料；還不會寫入。 */
+export async function prepareImport(
+  trades: readonly ParsedTrade[],
+  errors: readonly RowError[],
+): Promise<MutationResult<ImportContext>> {
+  const s = portfolio.ready();
+  if (!s) return NOT_READY;
+  try {
+    const [byCode, byName] = await Promise.all([
+      fetchQuotes(trades.flatMap((t) => codeCandidates(t.code))),
+      fetchQuotes(
+        trades.flatMap((t) => (!t.code && t.name ? [t.name] : [])),
+        "name",
+      ),
+    ]);
+    const securities = Object.values({ ...byCode, ...byName });
+    const splits = await fetchSplits(securities.filter((q) => q.kind === "etf").map((q) => q.code));
+    const { transactions: existing, dividends, settings } = s.data;
+    return {
+      ok: true,
+      value: { trades, errors, securities, splits, existing, dividends, settings, today: today() },
+    };
+  } catch {
+    return { ok: false, message: "讀取股票資料失敗，請稍後再試" };
+  }
+}
+
+/** 一次匯入多筆（已由 planImport 檢查過）；全部成功或全部失敗。 */
+export async function importTransactions(inputs: readonly TransactionInput[]): Promise<MutationResult> {
+  const s = portfolio.ready();
+  if (!s) return NOT_READY;
+  if (s.data.transactions.length + inputs.length > TRANSACTIONS_LIMIT)
+    return { ok: false, message: LIMIT_MESSAGE };
+  // 同一次新增的 created_at 會相同，逐筆加 1 毫秒才能保留同一天的先後順序
+  const now = Date.now();
+  const { error } = await transactionsTable().insert(
+    inputs.map((t, i) => ({ ...t, note: t.note.trim(), created_at: new Date(now + i).toISOString() })),
+  );
+  if (error) return { ok: false, message: memberErrorMessage(error, LIMIT_MESSAGE) };
+  try {
+    const transactions = await fetchTransactions();
+    const [quotes, exEvents] = await Promise.all([
+      fetchQuotes([...transactions, ...s.data.dividends].map((r) => r.code)),
+      fetchExEvents(transactions),
+    ]);
+    if (portfolio.ready()?.userId === s.userId) patch(() => ({ transactions, quotes, exEvents }));
+  } catch {
+    portfolio.reload(); // 已經儲存，只是重新讀取失敗
+  }
   return { ok: true, value: undefined };
 }
 

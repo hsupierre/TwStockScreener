@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "./member-fixture";
@@ -108,4 +110,41 @@ test("股利：依除息資料試算 → 入帳 → 含息損益 → 刪除", as
   await dialog.getByRole("button", { name: "刪除" }).click();
   await expect(page.getByText("還沒有股利紀錄")).toBeVisible();
   await expect(pending.getByRole("row", { name: /台積電/ }).first()).toBeVisible();
+});
+
+test("匯入 CSV（Big5）→ 補上 ETF 分割 → 匯出 → 再匯入時略過", async ({ page, member: _ }) => {
+  // 「日期,代號,買賣,股數,成交價」；0050 少了開頭的 0（Excel 存檔的結果），民國年
+  const header = Buffer.from("a4e9b4c12ca54eb8b92cb652bde62caad1bcc62ca6a8a5e6bbf9", "hex");
+  const rows = Buffer.concat([
+    Buffer.from("\r\n114/01/02,50,"),
+    Buffer.from("b652", "hex"),
+    Buffer.from(",1000,190\r\n115/01/05,2330,"),
+    Buffer.from("b652", "hex"),
+    Buffer.from(",1000,1500\r\n"),
+  ]);
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+  await page.goto("/portfolio");
+  await page.getByRole("button", { name: "匯入 CSV" }).click();
+  const dialog = page.getByRole("dialog");
+  const choose = (buffer: Buffer) =>
+    dialog.getByLabel("選擇 CSV 檔").setInputFiles({ name: "trades.csv", mimeType: "text/csv", buffer });
+  await choose(Buffer.concat([header, rows]));
+  await expect(dialog.getByText(/已補上增加的 3,000 股/)).toBeVisible();
+  expect(await overflow()).toBe(0);
+  await dialog.getByRole("button", { name: "匯入 3 筆" }).click();
+  await expect(page.getByText("已匯入 3 筆交易")).toBeVisible();
+  await expect(holding(page, /0050/).getByRole("cell").first()).toHaveText("4,000");
+  expect(await overflow()).toBe(0);
+
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "匯出 CSV" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^交易紀錄_\d{8}\.csv$/);
+  const exported = await readFile(await download.path());
+  await page.getByRole("button", { name: "匯入 CSV" }).click();
+  await choose(exported);
+  await expect(dialog.getByText(/3 筆和現有交易相同/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "匯入 0 筆" })).toBeDisabled();
 });
