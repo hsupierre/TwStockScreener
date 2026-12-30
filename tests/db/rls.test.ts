@@ -29,6 +29,8 @@ const PUBLIC_TABLES = [
   "screen_snapshot",
   "data_freshness",
   "market_indices",
+  "etfs",
+  "etf_splits",
 ] as const;
 
 beforeAll(async () => {
@@ -65,6 +67,21 @@ describe("匿名使用者（anon key）", () => {
   it("不能寫入大盤指數", async () => {
     const row = { market: "twse", trade_date: "1990-01-01", close: 1 };
     expect((await anon.from("market_indices").insert(row)).error?.code).toBe("42501");
+  });
+
+  it("ETF：看得到配息與近一年殖利率，看不到每日行情與個股的除權息", async () => {
+    const { data, error } = await anon
+      .from("etf_overview")
+      .select("close, cash_12m, payments_12m, dividend_yield")
+      .eq("code", "0056")
+      .single();
+    expect(error).toBeNull();
+    expect(data!.payments_12m).toBeGreaterThan(0);
+    expect(data!.dividend_yield).toBeCloseTo((data!.cash_12m! / data!.close!) * 100, 1);
+    expect((await anon.from("ex_rights").select("code").eq("code", "0056").limit(1)).data).toHaveLength(1);
+    expect((await anon.from("ex_rights").select("code").eq("code", "2330")).data).toEqual([]);
+    expect((await anon.from("etf_prices").select("code").limit(1)).error?.code).toBe("42501");
+    expect((await anon.from("etfs").update({ close: 1 }).eq("code", "0050")).error?.code).toBe("42501");
   });
 
   it("不能修改資料", async () => {

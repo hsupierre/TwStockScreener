@@ -1,7 +1,8 @@
 """命令列入口。
 
     python -m tw_etl daily                  # 公司、行情、估值 → 快照
-    python -m tw_etl etf                    # 只更新 ETF 收盤價（daily 已包含）
+    python -m tw_etl etf                    # 只更新 ETF 行情與分割（daily 已包含）
+    python -m tw_etl etf-history --days 370 # 回補 ETF 日 K 線與分割，可中斷後重跑
     python -m tw_etl index --months 12      # 回補大盤指數（daily 只更新最近的）
     python -m tw_etl ex-rights --from-year 2016       # 回補除權息歷史（個股與 ETF，股利提示用）
     python -m tw_etl monthly                # 最新月營收 → 快照
@@ -30,6 +31,7 @@ from .jobs import (
     run_backfill,
     run_daily,
     run_dividends,
+    run_etf_history,
     run_etfs,
     run_ex_rights_history,
     run_indices,
@@ -53,6 +55,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("daily", parents=[common])
     sub.add_parser("etf", parents=[common])
+    e = sub.add_parser("etf-history", parents=[common])
+    e.add_argument("--days", type=int, default=370, help="回補最近幾個日曆天")
     i = sub.add_parser("index", parents=[common])
     i.add_argument("--months", type=int, default=1, help="往回抓幾個月")
     x = sub.add_parser("ex-rights", parents=[common])
@@ -120,6 +124,8 @@ def _run(args: argparse.Namespace, settings: Settings, db: Supabase) -> int:
                 run_daily(ctx)
             case "etf":
                 run_etfs(ctx)
+            case "etf-history":
+                run_etf_history(ctx, args.days)
             case "index":
                 run_indices(ctx, ctx.today - timedelta(days=round(args.months * 30.5)))
             case "ex-rights":

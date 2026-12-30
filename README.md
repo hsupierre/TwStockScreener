@@ -284,6 +284,17 @@ curl -H "Authorization: Bearer <CRON_SECRET>" https://tw-stock-screener-fawn.ver
 
 > 如果 Supabase 真的被暫停了，到 Supabase 後台按 Restore 即可。暫停期間不收費，資料也會保留。這裡刻意不用 Management API 自動恢復，因為那需要權限涵蓋整個帳號的權杖。
 
+## ETF 專區（`/etfs`）
+
+- **與選股分開**：ETF 沒有財報，放進選股、排行榜或產業頁會有大量空值。選股搜尋不到時，會提供到 ETF 專區搜尋的連結。
+- **收錄範圍**：以新台幣交易的上市櫃 ETF（約 370 檔），不含外幣計價的 K、C 類。30 天沒有成交的視為下市，不列出。
+- **類型**：依代號最後一碼分類（A 主動式、B／D 債券、L／R 槓桿反向、U 期貨、T 平衡）；沒有英文字母的歸在「股票與其他」。
+- **近一年殖利率**：近一年每股配息 ÷ 收盤價，由 `etf_overview` 即時計算。沒有基金規模、費用率與成分股。
+- **分割**：證交所 `TWTCAU`、櫃買中心 `etfSplitRslt` 公布恢復買賣參考價，寫入 `etf_splits`。`etf_prices` 保存成交當時的價格，由 `daily_prices` 在讀取時還原，所以分割後不用改寫歷史資料。
+- **成交量**：與個股相同，扣除零股與鉅額交易。
+- **回補**：`python -m tw_etl etf-history --days 370`，由新到舊，約 1 小時；已經有的日期會略過，中斷後可以重跑。
+- **自選股**：ETF 與個股分成兩張表格，共用 200 檔上限。
+
 ## 首頁大盤指數
 
 - 加權指數（證交所 `FMTQIK`）與櫃買指數（櫃買中心 `tradingIndex`）的收盤、漲跌、市場成交金額，以及近 3 個月走勢。是收盤資料，不是盤中即時指數，也都不含股利。
@@ -389,7 +400,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 | `companies` | 公司基本資料、市場別、產業、財報格式 | 公開唯讀 |
 | `daily_valuation` | 每日開高低收、成交量、本益比、殖利率、股價淨值比 | 只有登入會員能讀 |
 | `daily_prices`（view） | 日 K 線圖用，成交量已扣零股與鉅額，附除權息欄位 | 只有登入會員能讀 |
-| `ex_rights` | 個股與 ETF 的除權息（類別、前一日收盤、參考價、權息值、每股現金、每千股配股），2016 年起 | 只有登入會員能讀 |
+| `ex_rights` | 個股與 ETF 的除權息（類別、前一日收盤、參考價、權息值、每股現金、每千股配股），2016 年起 | ETF 公開；個股只有登入會員能讀 |
 | `market_indices` | 加權指數與櫃買指數的每日收盤、漲跌點數、市場成交金額 | 公開唯讀 |
 | `monthly_revenue` | 月營收、月增率、年增率、累計 | 公開唯讀 |
 | `financials_quarterly` | 季報（損益與現金流為單季值、資產負債為期末值） | 公開唯讀 |
@@ -399,7 +410,10 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 | `etl_runs` | ETL 執行紀錄 | 只有 service_role |
 | `watchlist_items` | 會員的自選股（每人最多 200 檔） | 只有本人（RLS） |
 | `saved_screens` | 會員儲存的選股條件（每人最多 50 個） | 只有本人（RLS） |
-| `etfs` | ETF 最新收盤價（daily 工作一併更新，也可以單獨執行 `python -m tw_etl etf`） | 只有登入會員能讀 |
+| `etfs` | ETF 最新行情（daily 一併更新，也可以單獨執行 `python -m tw_etl etf`） | 公開唯讀 |
+| `etf_prices` | ETF 每日行情（成交當時的價格） | 只有登入會員能讀 |
+| `etf_splits` | ETF 分割、反分割的參考價與比例，2016 年起 | 公開唯讀 |
+| `etf_overview`（view） | ETF 列表：最新行情、近一年配息與殖利率（已還原分割） | 公開唯讀 |
 | `security_quotes`（view） | 個股與 ETF 的最新收盤價，持倉頁與搜尋股票用 | 只有登入會員能讀 |
 | `portfolio_transactions` | 會員的買賣紀錄（每人最多 2,000 筆） | 只有本人（RLS） |
 | `portfolio_dividends` | 會員確認入帳的股利（每人最多 2,000 筆） | 只有本人（RLS） |
@@ -430,6 +444,7 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 - [ ] **P6b** Email 通知（需要自有網域與 Resend）
 - [x] **P7a** 我的持倉：交易紀錄、損益計算、手續費設定，支援 ETF（原規劃的 P7b）
 - [x] **P7c** 股利入帳與含息報酬
+- [x] **P8** ETF 專區，自選股支援 ETF
 - [ ] **P7d** 資產走勢圖、CSV 匯入匯出
 
 ## 測試方法
@@ -564,3 +579,10 @@ Schema 放在 `supabase/migrations/`。**不要在 Dashboard 直接改表**，�
 2. **ETL**（`cd etl && pytest`）：`tests/test_ex_rights.py`，包含證交所明細的配股數反推、單檔失敗時繼續、逐月回補。
 3. **除權息歷史**：`python -m tw_etl ex-rights --from-year 2016`，約 1 小時，可以中斷後重跑（證交所的配股要逐檔查明細）。平常由 daily 更新。
 4. **RLS 整合測試**（`npm run test:db`）與 **E2E**（`npm run e2e`）：入帳台積電的股利並核對金額。
+
+### P8 ETF 專區
+
+1. **單元測試**：`src/lib/etf.test.ts`（分類、排序、分割前配息換算）、`src/components/etf/etf-list.test.tsx`；ETL 的 `tests/test_etf.py`（分割比例、零股與鉅額扣除、回補可續跑）。
+2. **資料**：0050 在 2025-06-18 以 1 拆 4 恢復買賣，`/etfs/0050` 的年度合計應該把之前的配息除以 4，K 線在分割日沒有缺口。
+3. **RLS**（`npm run test:db`）：未登入能讀 ETF 列表與配息，不能讀每日行情；會員可以把 ETF 加入自選股。
+4. **E2E**：`tests/e2e/etf.spec.ts`，從選股頁的提示連到 ETF 專區、K 線圖與自選股。

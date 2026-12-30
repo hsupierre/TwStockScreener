@@ -70,9 +70,9 @@ DAILY_SOURCES: dict[tuple[str, quotes.Kind], list[tuple[quotes.Source, Callable[
     ("tpex", "valuations"): [("official", official.fetch_tpex_valuations), ("openapi", openapi.fetch_tpex_valuations)],
 }
 # 上市零股（證交所成交股數含零股，扣掉才是整股）；櫃買中心公布的本來就是整股
-ODD_LOTS: Callable[[Fetcher, date | None], quotes.Partial] = official.fetch_twse_odd
+ODD_LOTS: Callable[..., quotes.Partial] = official.fetch_twse_odd
 # 上市鉅額交易（證交所成交股數含鉅額；一般看盤軟體的成交量不含）
-BLOCK_TRADES: Callable[[Fetcher, date | None], quotes.Partial] = official.fetch_twse_block
+BLOCK_TRADES: Callable[..., quotes.Partial] = official.fetch_twse_block
 # 除權息計算結果表（起訖日期）：用參考價修正除權息日的漲跌，並記錄在 ex_rights（K 線圖標示）
 EX_RIGHTS: dict[str, Callable[..., list[dict[str, Any]]]] = {
     "twse": official.fetch_twse_ex_rights,
@@ -218,7 +218,7 @@ def run_daily(ctx: Context, *, snapshot: bool = True) -> None:
     try:
         run_etfs(ctx)
     except Exception:  # 失敗已記錄在 etl_runs；ETF 保留前一次的價格，不影響個股
-        log.warning("ETF 行情更新失敗，持倉頁暫時顯示前一次的收盤價")
+        log.warning("ETF 行情更新失敗，ETF 專區與持倉頁暫時顯示前一次的收盤價")
     try:
         run_indices(ctx, ctx.today - timedelta(days=INDEX_LOOKBACK_DAYS))
     except Exception:  # 同上：首頁保留前一次的指數
@@ -227,12 +227,46 @@ def run_daily(ctx: Context, *, snapshot: bool = True) -> None:
         run_snapshot(ctx)
 
 
-# ── etf：ETF 最新收盤價（會員持倉用）──────────────────────────
+# ── etf：ETF 行情（ETF 專區、會員持倉用）──────────────────────
 
 ETF_SOURCES: dict[str, Callable[[Fetcher], list[dict[str, Any]]]] = {
     "twse": etf.fetch_twse_etfs,
     "tpex": etf.fetch_tpex_etfs,
 }
+ETF_SPLITS: Callable[[Fetcher, date, date], list[dict[str, Any]]] = etf.fetch_splits
+ETF_FIELDS = ("code", "name", "market", "close", "change", "trade_date", "volume", "trade_value")
+ETF_PRICE_FIELDS = ("code", "trade_date", *quotes.QUOTE_FIELDS)
+SPLIT_LOOKBACK_DAYS = 30
+ETF_PROBES = {"twse": "0050", "tpex": "00679B"}
+
+
+def _pick(rows: list[dict[str, Any]], fields: tuple[str, ...]) -> list[dict[str, Any]]:
+    """每一列都要有相同的欄位（批次 upsert 的限制），缺少的補 None。"""
+    return [{k: r.get(k) for k in fields} for r in rows]
+
+
+def update_etf_splits(ctx: Context, run: Run, start: date) -> list[dict[str, Any]] | None:
+    """失敗時回傳 None：下次會再抓同一段期間。"""
+    try:
+        splits = ETF_SPLITS(ctx.fetcher, start, ctx.today)
+    except (FetchError, ValueError, KeyError, IndexError, TypeError) as e:
+        log.warning("ETF 分割表失敗：%s", e)
+        run.details["splits"] = "失敗"
+        return None
+    if splits:
+        run.rows_written += ctx.write("etf_splits", splits, "code,trade_date")
+    run.details["splits"] = len(splits)
+    return splits
+
+
+def etf_adjustments(ctx: Context, market: str, day: date | None) -> list[quotes.Partial]:
+    """上市 ETF 的零股與鉅額交易；櫃買中心公布的成交量本來就不含。"""
+    if market != "twse":
+        return []
+    return [
+        quotes.safe(market, kind, "official", lambda fn=fn: fn(ctx.fetcher, day, accept=etf.is_twd_etf))  # type: ignore[misc,arg-type]
+        for kind, fn in (("odd", ODD_LOTS), ("block", BLOCK_TRADES))
+    ]
 
 
 def run_etfs(ctx: Context) -> None:
@@ -240,6 +274,7 @@ def run_etfs(ctx: Context) -> None:
     with track_run(ctx.db, "etf", dry_run=ctx.dry_run) as run:
         problems: list[str] = []
         days: list[date] = []
+        splits = update_etf_splits(ctx, run, ctx.today - timedelta(days=SPLIT_LOOKBACK_DAYS)) or []
         for market, fetch in ETF_SOURCES.items():
             try:
                 rows = fetch(ctx.fetcher)
@@ -250,16 +285,79 @@ def run_etfs(ctx: Context) -> None:
                 problems.append(f"{market}：只有 {len(rows)} 檔")
                 continue
             day = max(r["trade_date"] for r in rows)
-            ex = fetch_ex_rights(ctx, market, day, day, accept=etf.is_twd_etf)
-            fixed = etf.apply_ex_dividend(rows, ex or [])
-            run.rows_written += ctx.write("etfs", rows, "code")
+            ex = fetch_ex_rights(ctx, market, day, day, accept=etf.is_twd_etf) or []
+            fixed = etf.apply_reference(rows, [*ex, *splits])
+            etf.subtract_odd_and_block(rows, etf_adjustments(ctx, market, None))
+            run.rows_written += ctx.write("etfs", _pick(rows, ETF_FIELDS), "code")
+            run.rows_written += ctx.write("etf_prices", _pick(rows, ETF_PRICE_FIELDS), "code,trade_date")
             if ex:
                 run.rows_written += ctx.write("ex_rights", ex, "code,trade_date")
-            run.details[market] = f"{len(rows)} 檔，除息 {fixed}"
+            run.details[market] = f"{len(rows)} 檔，除息或分割 {fixed}"
             days.append(day)
         run.as_of = max(days).isoformat() if days else None
+        if not ctx.dry_run:
+            cutoff = ctx.today - timedelta(days=VALUATION_RETENTION_DAYS)
+            ctx.db.delete("etf_prices", {"trade_date": f"lt.{cutoff.isoformat()}"})
         if problems:
             raise SanityError("；".join(problems))
+
+
+def run_etf_history(ctx: Context, days: int) -> None:
+    """回補 ETF 的分割（2016 年起）與最近 days 個日曆天的行情；已經有的日期會略過，可以中斷後重跑。"""
+    for host in ("www.twse.com.tw", "www.tpex.org.tw"):
+        ctx.fetcher.set_min_interval(host, 2.0)
+    with track_run(ctx.db, "etf-history", dry_run=ctx.dry_run) as run:
+        splits = update_etf_splits(ctx, run, date(2016, 1, 1))
+        if splits is None:
+            raise SanityError("ETF 分割表抓取失敗，請重跑")
+        market_of = {r["code"]: r["market"] for r in ctx.db.select_all("etfs", select="code,market", order="code")}
+        start = ctx.today - timedelta(days=days)
+        # 每天都有成交的 ETF，用來判斷某一天是否已經回補過（不必讀全部的行情）
+        done = {
+            (market, r["trade_date"])
+            for market, code in ETF_PROBES.items()
+            for r in ctx.db.select_all(
+                "etf_prices",
+                select="trade_date",
+                order="trade_date",
+                filters={"code": f"eq.{code}", "trade_date": f"gte.{start.isoformat()}"},
+            )
+        }
+        references = {
+            m: [*(fetch_ex_rights(ctx, m, start, ctx.today, accept=etf.is_twd_etf) or []), *splits] for m in MARKETS
+        }
+        trading_days: set[str] = set()
+        for offset in range(1, days + 1):  # 由新到舊：先補齊圖表用得到的
+            day = ctx.today - timedelta(days=offset)
+            if day.weekday() >= 5:
+                continue
+            for market in MARKETS:
+                if (market, day.isoformat()) in done:
+                    continue
+                part = quotes.safe(
+                    market,
+                    "quotes",
+                    "official",
+                    lambda m=market, d=day: HISTORY_QUOTES[m](ctx.fetcher, d, accept=etf.is_twd_etf),  # type: ignore[misc]
+                )
+                if part.error or part.trade_date != day:
+                    log.info("%s %s 略過（%s）", day, market, part.error or f"回傳的是 {part.trade_date}")
+                    continue
+                # 只收目前還在交易的 ETF（已下市的沒有名稱，也沒有頁面）
+                rows = _pick(
+                    [
+                        {"code": code, "trade_date": day, **values}
+                        for code, values in part.rows.items()
+                        if code in market_of and values.get("close") is not None
+                    ],
+                    ETF_PRICE_FIELDS,
+                )
+                etf.apply_reference(rows, references[market])
+                etf.subtract_odd_and_block(rows, etf_adjustments(ctx, market, day))
+                run.rows_written += ctx.write("etf_prices", rows, "code,trade_date")
+                trading_days.add(day.isoformat())
+        run.details["trading_days"] = len(trading_days)
+        run.as_of = max(trading_days, default=None)
 
 
 # ── index：大盤指數（首頁用）────────────────────────────────
@@ -515,7 +613,7 @@ def revalidate(ctx: Context) -> None:
 
 # ── 歷史收盤行情（20 日均量需要）───────────────────────────
 
-HISTORY_QUOTES: dict[str, Callable[[Fetcher, date], quotes.Partial]] = {
+HISTORY_QUOTES: dict[str, Callable[..., quotes.Partial]] = {
     "twse": official.fetch_twse_quotes_on,
     "tpex": official.fetch_tpex_quotes_on,
 }

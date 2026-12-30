@@ -87,7 +87,12 @@ describe("自選股 watchlist_items", () => {
     expect(error?.code).toBe("23505");
   });
 
-  it("不存在的代號會被拒絕（外鍵）", async () => {
+  it("可以加入 ETF", async () => {
+    expect((await a.db.from("watchlist_items").insert({ code: "0050" })).error).toBeNull();
+    expect((await a.db.from("watchlist_items").delete().eq("code", "0050")).error).toBeNull();
+  });
+
+  it("不存在的代號會被拒絕", async () => {
     const { error } = await a.db.from("watchlist_items").insert({ code: "ZZZZZZ" });
     expect(error?.code).toBe("23503");
   });
@@ -183,7 +188,7 @@ describe("我的持倉 portfolio_transactions / portfolio_settings", () => {
     expect(forged.error?.code).toBe("42501");
     const moved = await a.db.from("portfolio_transactions").update({ user_id: b.id }).eq("id", id);
     expect(moved.error?.code).toBe("42501");
-    for (const table of ["portfolio_transactions", "portfolio_settings", "etfs"] as const) {
+    for (const table of ["portfolio_transactions", "portfolio_settings", "etf_prices"] as const) {
       expect((await anon.from(table).select("*").limit(1)).error?.code, table).toBe("42501");
     }
     expect((await anon.from("security_quotes").select("*").limit(1)).error?.code).toBe("42501");
@@ -320,8 +325,28 @@ describe("日 K 線圖 daily_prices（會員限定）", () => {
     expect(data!.volume).toBe(expected);
   });
 
-  it("除權息：匿名讀不到；會員看得到，除權息日的漲跌以參考價計算", async () => {
-    expect((await anon.from("ex_rights").select("code").limit(1)).error?.code).toBe("42501");
+  it("ETF：分割前的價格與成交量換算成分割後", async () => {
+    // 0053 在 2026-12-08 以 1 拆 8 恢復買賣：前一次收盤 214.75，參考價 26.84
+    const { data: raw } = await admin
+      .from("etf_prices")
+      .select("trade_date, close, volume")
+      .eq("code", "0053")
+      .lt("trade_date", "2026-12-08")
+      .order("trade_date", { ascending: false })
+      .limit(1)
+      .single();
+    expect(raw!.close).toBe(214.75);
+    const { data } = await a.db
+      .from("daily_prices")
+      .select("close, volume")
+      .eq("code", "0053")
+      .eq("trade_date", raw!.trade_date)
+      .single();
+    expect(data).toEqual({ close: 26.84, volume: raw!.volume! * 8 });
+  });
+
+  it("除權息：匿名讀不到個股；會員看得到，除權息日的漲跌以參考價計算", async () => {
+    expect((await anon.from("ex_rights").select("code").eq("code", "2542")).data).toEqual([]);
     // 興富發 2026-09-23 除息 4 元：參考價 41.45、收盤 39.55 → 漲跌 -1.90（交易所行情填 0）
     const { data, error } = await a.db
       .from("daily_prices")

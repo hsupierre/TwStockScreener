@@ -15,7 +15,19 @@ on:
         description: 要執行的工作
         type: choice
         options:
-          [daily, etf, index, ex-rights, monthly, quarterly, dividends, snapshot, backfill, verify-margins]
+          [
+            daily,
+            etf,
+            etf-history,
+            index,
+            ex-rights,
+            monthly,
+            quarterly,
+            dividends,
+            snapshot,
+            backfill,
+            verify-margins,
+          ]
         default: daily
       args:
         description: 額外參數（例如 --dry-run 或 backfill 的 --from-year 2023）

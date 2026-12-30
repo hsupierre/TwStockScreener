@@ -113,6 +113,10 @@ describe("Screener", () => {
   it("搜尋 ETF 代號沒有結果時，說明選股不含 ETF", () => {
     renderScreener("?q=0050");
     expect(screen.getByText(/選股只包含上市櫃個股，不含 ETF/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "到 ETF 專區搜尋「0050」" })).toHaveAttribute(
+      "href",
+      "/etfs?q=0050",
+    );
     expect(screen.getByRole("button", { name: /匯出 CSV/ })).toBeDisabled();
   });
 });

@@ -49,12 +49,16 @@ class Partial:
 
 
 def from_rows(
-    market: str, kind: Kind, source: Source, items: Iterable[tuple[str | None, date | None, dict]]
+    market: str,
+    kind: Kind,
+    source: Source,
+    items: Iterable[tuple[str | None, date | None, dict]],
+    accept: Callable[[str | None], bool] = is_common_stock,
 ) -> Partial:
-    """把（代號, 日期, 欄位）轉成 Partial：只保留一般股票、最新一個交易日；空值欄位不保留。"""
+    """把（代號, 日期, 欄位）轉成 Partial：只保留 accept 的代號（預設一般股票）、最新一個交易日；空值欄位不保留。"""
     by_date: dict[date, dict[str, dict[str, Any]]] = {}
     for code, day, values in items:
-        if not is_common_stock(code) or day is None:
+        if not accept(code) or day is None:
             continue
         clean = {k: v for k, v in values.items() if v is not None}
         if clean:

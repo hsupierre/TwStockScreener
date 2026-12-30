@@ -47,20 +47,20 @@ export function SecurityCell({ code, name, etf }: { code: string; name: string; 
       <span className="ml-2 font-medium">{name}</span>
     </>
   );
-  // ETF 沒有個股頁
-  if (etf) {
-    return (
-      <>
+  return (
+    <>
+      <Link
+        href={`/${etf ? "etfs" : "stocks"}/${code}` as Route}
+        className="hover:underline"
+        prefetch={false}
+      >
         {label}
+      </Link>
+      {etf && (
         <Badge variant="secondary" className="ml-2">
           ETF
         </Badge>
-      </>
-    );
-  }
-  return (
-    <Link href={`/stocks/${code}` as Route} className="hover:underline" prefetch={false}>
-      {label}
-    </Link>
+      )}
+    </>
   );
 }

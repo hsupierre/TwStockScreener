@@ -4,8 +4,11 @@ import { cn } from "@/lib/utils";
 
 const lots = (shares: number | null) => (shares === null ? EMPTY : `${formatNumber(shares / 1000, 0)} 張`);
 
-/** 收盤價、漲跌（台股慣例紅漲綠跌）與成交量資訊。 */
-export function PriceSummary({ snapshot }: { snapshot: StockRow }) {
+type Quote = Pick<StockRow, "close" | "change" | "change_pct" | "volume" | "trade_value" | "price_date"> &
+  Partial<Pick<StockRow, "avg_volume_20d">>;
+
+/** 收盤價、漲跌（台股慣例紅漲綠跌）與成交量資訊（個股與 ETF 共用；ETF 沒有 20 日均量）。 */
+export function PriceSummary({ snapshot }: { snapshot: Quote }) {
   const { close, change, change_pct: pct } = snapshot;
   if (close === null) return null;
   const direction = change === null || change === 0 ? "flat" : change > 0 ? "up" : "down";
@@ -31,7 +34,9 @@ export function PriceSummary({ snapshot }: { snapshot: StockRow }) {
         {[
           ["成交量", lots(snapshot.volume)],
           ["成交金額", formatTwd(snapshot.trade_value, 2)],
-          ["20 日均量", lots(snapshot.avg_volume_20d)],
+          ...(snapshot.avg_volume_20d === undefined
+            ? []
+            : [["20 日均量", lots(snapshot.avg_volume_20d)] as const]),
         ].map(([k, v]) => (
           <div key={k} className="flex gap-1">
             <dt>{k}</dt>

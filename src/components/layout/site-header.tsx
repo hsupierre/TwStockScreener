@@ -8,6 +8,7 @@ import { ThemeMenu } from "./theme-menu";
 
 const NAV = [
   { href: "/screener", label: "選股" },
+  { href: "/etfs", label: "ETF" },
   { href: "/rankings", label: "排行榜" },
   { href: "/industries", label: "產業" },
 ] as const;

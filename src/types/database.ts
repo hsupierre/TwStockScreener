@@ -181,6 +181,68 @@ export type Database = {
           },
         ]
       }
+      etf_prices: {
+        Row: {
+          change: number | null
+          close: number
+          code: string
+          high: number | null
+          low: number | null
+          open: number | null
+          trade_date: string
+          trade_value: number | null
+          volume: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          change?: number | null
+          close: number
+          code: string
+          high?: number | null
+          low?: number | null
+          open?: number | null
+          trade_date: string
+          trade_value?: number | null
+          volume?: number | null
+        }
+        Update: {
+          change?: number | null
+          close?: number
+          code?: string
+          high?: number | null
+          low?: number | null
+          open?: number | null
+          trade_date?: string
+          trade_value?: number | null
+          volume?: number | null
+        }
+        Relationships: []
+      }
+      etf_splits: {
+        Row: {
+          code: string
+          prev_close: number
+          ratio: number
+          reference_price: number
+          trade_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          code: string
+          prev_close: number
+          ratio: number
+          reference_price: number
+          trade_date: string
+        }
+        Update: {
+          code?: string
+          prev_close?: number
+          ratio?: number
+          reference_price?: number
+          trade_date?: string
+        }
+        Relationships: []
+      }
       etfs: {
         Row: {
           change: number | null
@@ -189,7 +251,9 @@ export type Database = {
           market: string
           name: string
           trade_date: string
+          trade_value: number | null
           updated_at: string
+          volume: number | null
         }
         ComputedFields: never
         Insert: {
@@ -199,7 +263,9 @@ export type Database = {
           market: string
           name: string
           trade_date: string
+          trade_value?: number | null
           updated_at?: string
+          volume?: number | null
         }
         Update: {
           change?: number | null
@@ -208,7 +274,9 @@ export type Database = {
           market?: string
           name?: string
           trade_date?: string
+          trade_value?: number | null
           updated_at?: string
+          volume?: number | null
         }
         Relationships: []
       }
@@ -713,15 +781,7 @@ export type Database = {
           created_at?: string
           user_id?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "watchlist_items_code_fkey"
-            columns: ["code"]
-            isOneToOne: false
-            referencedRelation: "companies"
-            referencedColumns: ["code"]
-          },
-        ]
+        Relationships: []
       }
     }
     Views: {
@@ -741,15 +801,24 @@ export type Database = {
           volume: number | null
         }
         ComputedFields: never
-        Relationships: [
-          {
-            foreignKeyName: "daily_valuation_code_fkey"
-            columns: ["code"]
-            isOneToOne: false
-            referencedRelation: "companies"
-            referencedColumns: ["code"]
-          },
-        ]
+        Relationships: []
+      }
+      etf_overview: {
+        Row: {
+          cash_12m: number | null
+          change: number | null
+          close: number | null
+          code: string | null
+          dividend_yield: number | null
+          market: string | null
+          name: string | null
+          payments_12m: number | null
+          trade_date: string | null
+          trade_value: number | null
+          volume: number | null
+        }
+        ComputedFields: never
+        Relationships: []
       }
       security_quotes: {
         Row: {

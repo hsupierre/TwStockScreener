@@ -20,6 +20,9 @@ from ..http import Fetcher
 from ..parse import ad_date, is_common_stock, normalize_header, positive_or_none, roc_date, to_float, to_int
 from .quotes import Partial, from_rows
 
+# 要保留哪些代號（預設一般股票；ETF 專區改用 is_twd_etf）
+Accept = Callable[[str | None], bool]
+
 TWSE_WEB = "https://www.twse.com.tw/rwd/zh/afterTrading"
 TPEX_WEB = "https://www.tpex.org.tw/www/zh-tw/afterTrading"
 
@@ -95,7 +98,7 @@ def _sign(cell: Any) -> int:
     return -1 if text.startswith("-") else 1
 
 
-def parse_twse_mi_index(data: dict[str, Any]) -> Partial:
+def parse_twse_mi_index(data: dict[str, Any], accept: Accept = is_common_stock) -> Partial:
     """MI_INDEX（type=ALLBUT0999）：可以指定日期查詢歷史收盤行情，用於回補。"""
     if str(data.get("stat", "")).upper() != "OK":
         raise ValueError(f"證交所 MI_INDEX 沒有資料：stat={data.get('stat')!r}")
@@ -125,15 +128,16 @@ def parse_twse_mi_index(data: dict[str, Any]) -> Partial:
                 },
             )
         )
-    return from_rows("twse", "quotes", "official", items)
+    return from_rows("twse", "quotes", "official", items, accept)
 
 
-def fetch_twse_quotes_on(f: Fetcher, day: date) -> Partial:
+def fetch_twse_quotes_on(f: Fetcher, day: date, accept: Accept = is_common_stock) -> Partial:
     """指定日期的上市收盤行情（STOCK_DAY_ALL 會忽略日期參數，所以改用 MI_INDEX）。"""
     return parse_twse_mi_index(
         f.get_json(
             f"{TWSE_WEB}/MI_INDEX", params={"date": day.strftime("%Y%m%d"), "type": "ALLBUT0999", "response": "json"}
-        )
+        ),
+        accept,
     )
 
 
@@ -148,7 +152,7 @@ def fetch_twse_valuations(f: Fetcher) -> Partial:
 # ── 上市零股（證交所的成交股數含零股，要扣掉才是整股成交量）───────────
 
 
-def parse_twse_odd(intraday: dict[str, Any], after_hours: dict[str, Any]) -> Partial:
+def parse_twse_odd(intraday: dict[str, Any], after_hours: dict[str, Any], accept: Accept = is_common_stock) -> Partial:
     """盤中零股（TWTC7U）＋盤後零股（TWT53U）相加。兩者都要成功且同一天，否則整份不採用。"""
     totals: dict[str, dict[str, int]] = {}
     days = set()
@@ -165,20 +169,21 @@ def parse_twse_odd(intraday: dict[str, Any], after_hours: dict[str, Any]) -> Par
     if len(days) != 1 or None in days:
         raise ValueError(f"盤中與盤後零股的日期不一致：{sorted(map(str, days))}")
     day = days.pop()
-    return from_rows("twse", "odd", "official", ((code, day, values) for code, values in totals.items()))
+    return from_rows("twse", "odd", "official", ((code, day, values) for code, values in totals.items()), accept)
 
 
-def fetch_twse_odd(f: Fetcher, day: date | None = None) -> Partial:
+def fetch_twse_odd(f: Fetcher, day: date | None = None, accept: Accept = is_common_stock) -> Partial:
     params = {"selectType": "ALL", "response": "json"}
     if day:
         params["date"] = day.strftime("%Y%m%d")
     return parse_twse_odd(
         f.get_json(f"{TWSE_WEB}/TWTC7U", params=params),
         f.get_json(f"{TWSE_WEB}/TWT53U", params=params),
+        accept,
     )
 
 
-def parse_twse_block(single: dict[str, Any], *baskets: dict[str, Any]) -> Partial:
+def parse_twse_block(single: dict[str, Any], *baskets: dict[str, Any], accept: Accept = is_common_stock) -> Partial:
     """鉅額交易（BFIAUU）：單一證券＋各筆股票組合的成分明細，同一檔有多筆時加總。
 
     股票組合要另外扣：例如 2330 在 2026-10-22 有一筆 26 檔的組合交易，含 21,000 股台積電。
@@ -196,16 +201,16 @@ def parse_twse_block(single: dict[str, Any], *baskets: dict[str, Any]) -> Partia
             acc = totals.setdefault(code, {"block_volume": 0, "block_trade_value": 0})
             acc["block_volume"] += to_int(_get(r, idx, "成交股數", "成交量")) or 0
             acc["block_trade_value"] += to_int(_get(r, idx, "成交金額", "成交值")) or 0
-    rows = {c: v for c, v in totals.items() if is_common_stock(c)}
+    rows = {c: v for c, v in totals.items() if accept(c)}
     if not rows:  # 當天沒有任何鉅額交易：回傳空的成功結果（每檔記為 0）
         return Partial("twse", "block", "official", trade_date=day, rows={})
-    return from_rows("twse", "block", "official", ((c, day, v) for c, v in rows.items()))
+    return from_rows("twse", "block", "official", ((c, day, v) for c, v in rows.items()), accept)
 
 
 BLOCK_URL = "https://www.twse.com.tw/rwd/zh/block/BFIAUU"
 
 
-def fetch_twse_block(f: Fetcher, day: date | None = None) -> Partial:
+def fetch_twse_block(f: Fetcher, day: date | None = None, accept: Accept = is_common_stock) -> Partial:
     """單一證券（selectType=S）＋股票組合（selectType=M，每筆組合再用 sub/buyNo 查成分）。"""
     params: dict[str, Any] = {"response": "json"}
     if day:
@@ -218,7 +223,7 @@ def fetch_twse_block(f: Fetcher, day: date | None = None) -> Partial:
             if isinstance(r[1], dict):  # 合計列的第 2 欄是空字串
                 keys = {k: str(r[1][k]) for k in ("sub", "stockType", "buyNo", "date")}
                 baskets.append(f.get_json(BLOCK_URL, params={"response": "json", **keys}))
-    return parse_twse_block(single, *baskets)
+    return parse_twse_block(single, *baskets, accept=accept)
 
 
 # ── 上櫃 ─────────────────────────────────────────────────
@@ -232,7 +237,7 @@ def _tpex_table(data: dict[str, Any]) -> tuple[date | None, dict[str, int], list
     return day, _index(table["fields"]), table["data"]
 
 
-def parse_tpex_quotes(data: dict[str, Any]) -> Partial:
+def parse_tpex_quotes(data: dict[str, Any], accept: Accept = is_common_stock) -> Partial:
     day, idx, rows = _tpex_table(data)
     items = (
         (
@@ -250,7 +255,7 @@ def parse_tpex_quotes(data: dict[str, Any]) -> Partial:
         )
         for r in rows
     )
-    return from_rows("tpex", "quotes", "official", items)
+    return from_rows("tpex", "quotes", "official", items, accept)
 
 
 def parse_tpex_valuations(data: dict[str, Any]) -> Partial:
@@ -274,10 +279,11 @@ def fetch_tpex_quotes(f: Fetcher) -> Partial:
     return parse_tpex_quotes(f.get_json(f"{TPEX_WEB}/otc", params={"type": "EW", "response": "json"}))
 
 
-def fetch_tpex_quotes_on(f: Fetcher, day: date) -> Partial:
+def fetch_tpex_quotes_on(f: Fetcher, day: date, accept: Accept = is_common_stock) -> Partial:
     """指定日期的上櫃收盤行情；非交易日回傳 0 筆（Partial.error）。"""
     return parse_tpex_quotes(
-        f.get_json(f"{TPEX_WEB}/otc", params={"date": day.strftime("%Y/%m/%d"), "type": "EW", "response": "json"})
+        f.get_json(f"{TPEX_WEB}/otc", params={"date": day.strftime("%Y/%m/%d"), "type": "EW", "response": "json"}),
+        accept,
     )
 
 

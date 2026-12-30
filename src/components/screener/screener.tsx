@@ -1,6 +1,8 @@
 "use client";
 
 import { SlidersHorizontal } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
 import { useMemo } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +26,16 @@ interface ScreenerProps {
 }
 
 /** 用代號或名稱搜尋卻沒有結果時顯示 */
-const ETF_HINT = "選股只包含上市櫃個股，不含 ETF（例如 0050），因為 ETF 沒有本益比、ROE 等財報指標。";
+function EtfHint({ q }: { q: string }) {
+  return (
+    <>
+      選股只包含上市櫃個股，不含 ETF（例如 0050），因為 ETF 沒有本益比、ROE 等財報指標。
+      <Link href={`/etfs?q=${encodeURIComponent(q)}` as Route} className="ml-1 text-foreground underline">
+        到 ETF 專區搜尋「{q}」
+      </Link>
+    </>
+  );
+}
 
 export function Screener({ snapshot }: ScreenerProps) {
   const rows = useMemo(() => unpackRows(snapshot), [snapshot]);
@@ -76,7 +87,7 @@ export function Screener({ snapshot }: ScreenerProps) {
           columns={columns}
           sort={sort}
           onSort={controller.setSort}
-          emptyHint={filters.q ? ETF_HINT : undefined}
+          emptyHint={filters.q ? <EtfHint q={filters.q} /> : undefined}
         />
       </section>
     </div>
