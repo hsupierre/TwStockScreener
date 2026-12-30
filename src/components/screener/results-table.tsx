@@ -4,7 +4,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { WatchStar } from "@/components/member/watch-button";
 import { Badge } from "@/components/ui/badge";
@@ -24,9 +24,11 @@ interface ResultsTableProps {
   columns: readonly MetricKey[];
   sort: Sort;
   onSort: (sort: Sort) => void;
+  /** 沒有結果時的補充說明 */
+  emptyHint?: ReactNode;
 }
 
-export function ResultsTable({ rows, columns, sort, onSort }: ResultsTableProps) {
+export function ResultsTable({ rows, columns, sort, onSort, emptyHint }: ResultsTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // React Compiler 會略過這個元件的自動 memo（TanStack Virtual 回傳的函式不能 memo），行為不受影響
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -49,6 +51,7 @@ export function ResultsTable({ rows, columns, sort, onSort }: ResultsTableProps)
       <div className="flex h-64 flex-col items-center justify-center gap-1 rounded-md border text-center">
         <p className="font-medium">沒有符合條件的股票</p>
         <p className="text-sm text-muted-foreground">試著放寬或移除部分條件。</p>
+        {emptyHint && <p className="px-4 text-sm text-muted-foreground">{emptyHint}</p>}
       </div>
     );
   }

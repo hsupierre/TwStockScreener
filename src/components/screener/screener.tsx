@@ -23,6 +23,9 @@ interface ScreenerProps {
   snapshot: PackedSnapshot;
 }
 
+/** 用代號或名稱搜尋卻沒有結果時顯示 */
+const ETF_HINT = "選股只包含上市櫃個股，不含 ETF（例如 0050），因為 ETF 沒有本益比、ROE 等財報指標。";
+
 export function Screener({ snapshot }: ScreenerProps) {
   const rows = useMemo(() => unpackRows(snapshot), [snapshot]);
   const industries = snapshot.industries;
@@ -68,7 +71,13 @@ export function Screener({ snapshot }: ScreenerProps) {
             <ExportButton rows={results} columns={columns} />
           </div>
         </div>
-        <ResultsTable rows={results} columns={columns} sort={sort} onSort={controller.setSort} />
+        <ResultsTable
+          rows={results}
+          columns={columns}
+          sort={sort}
+          onSort={controller.setSort}
+          emptyHint={filters.q ? ETF_HINT : undefined}
+        />
       </section>
     </div>
   );
