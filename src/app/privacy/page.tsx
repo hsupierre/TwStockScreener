@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { AnalyticsOptOut } from "@/components/layout/site-analytics";
 import { siteConfig } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "2026 年 12 月 29 日";
+const UPDATED = "2027 年 1 月 1 日";
 
 export default function PrivacyPage() {
   return (
@@ -31,6 +32,7 @@ export default function PrivacyPage() {
         }
         {"它不使用 cookie、不會跨網站追蹤，也無法辨識個別訪客；登入與否都一樣。"}
       </p>
+      <AnalyticsOptOut />
 
       <h2>會員資料</h2>
       <ul>
@@ -39,7 +41,9 @@ export default function PrivacyPage() {
         <li>
           你在「我的持倉」自行輸入的交易紀錄（股票、日期、股數、價格、費用、備註）、股利紀錄與手續費設定。本站不會連線到你的券商，也不需要證券帳號。
         </li>
-        <li>登入狀態的 cookie，用來維持登入；「網站外觀」設定只存在你的瀏覽器中。</li>
+        <li>
+          登入狀態的 cookie，用來維持登入；「網站外觀」和「不要統計這個瀏覽器」的設定只存在你的瀏覽器中。
+        </li>
       </ul>
 
       <h2>使用目的</h2>

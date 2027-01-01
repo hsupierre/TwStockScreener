@@ -1,8 +1,8 @@
-import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 import type { ReactNode } from "react";
 
+import { SiteAnalytics } from "@/components/layout/site-analytics";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { Toaster } from "@/components/ui/sonner";
@@ -53,8 +53,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
             <SiteFooter />
             <Toaster position="bottom-center" />
           </TooltipProvider>
-          {/* 匿名流量統計（不使用 cookie）；只在 Vercel 上送出資料，本機開發時只會印在 console */}
-          <Analytics />
+          <SiteAnalytics />
         </NuqsAdapter>
       </body>
     </html>

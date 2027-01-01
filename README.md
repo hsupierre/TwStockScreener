@@ -249,6 +249,7 @@ GitHub Actions（`.github/workflows/etl.yml`）需要設定以下項目：
 
 - root layout 掛上 `@vercel/analytics/next` 的 `<Analytics />`。不使用 cookie，所以不需要 cookie 同意視窗；隱私權政策已寫明。
 - 在 Vercel 專案的 **Analytics** 分頁按 **Enable** 才會開始收集資料。本機開發時只會把事件印在 console，不會送出。
+- **排除自己的瀏覽**：在隱私權頁（`/privacy`）勾選「不要統計這個瀏覽器」，每個瀏覽器設定一次（存在 localStorage，由 `beforeSend` 過濾）。自動測試不用設定，Vercel 的程式本來就不統計 `navigator.webdriver` 的瀏覽器。測試：`src/components/layout/site-analytics.test.tsx`、`tests/e2e/analytics.spec.ts`。
 - 個股頁會合併成 `/stocks/[code]` 一個 route，也看得到各檔的 path。
 - Hobby 方案只有瀏覽量統計（每月 5 萬個事件）；自訂事件（例如「加入自選」的次數）要 Pro 方案。會員數改在 Supabase 查詢（見「會員功能」）。
 
